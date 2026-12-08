@@ -299,9 +299,21 @@ class StateRepresentation(nn.Module, ABC):
     """Reconstruct full state from aux_state + rep_state (on-demand, for viz)."""
     ...
 
+  _action_rate_weight: float = 0.1
+  _joint_limit_weight: float = 2.0
+
   def bind(self, env: ManagerBasedRlEnv, sim_context: SimContext) -> None:
     """Resolve env-dependent state needed by the reward and the proprio sensor."""
     self._soft_joint_pos_limits = env.scene["robot"].data.soft_joint_pos_limits[0]
+    cfg = getattr(env, "cfg", None)
+    rewards = getattr(cfg, "rewards", None) if cfg is not None else None
+    if isinstance(rewards, dict):
+      ar = rewards.get("action_rate_l2")
+      jl = rewards.get("joint_limit")
+      if ar is not None:
+        self._action_rate_weight = abs(float(ar.weight))
+      if jl is not None:
+        self._joint_limit_weight = abs(float(jl.weight))
 
   @abstractmethod
   def joint_state(self, rep_state: torch.Tensor) -> torch.Tensor:
@@ -437,6 +449,8 @@ class StateRepresentation(nn.Module, ABC):
       target_body_ang_vel_w,
       self._soft_joint_pos_limits,
       self.dt,
+      action_rate_weight=self._action_rate_weight,
+      joint_limit_weight=self._joint_limit_weight,
     )
 
   @abstractmethod

@@ -7,12 +7,21 @@ from typing import cast
 import mjlab.envs.mdp as mdp
 import torch
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
+from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
+from mjlab.tasks.tracking.mdp import MotionCommandCfg
 from mjlab.tasks.tracking.mdp.commands import MotionCommand
+from mjlab.tasks.tracking.tracking_env_cfg import make_tracking_env_cfg
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 
+from supermimic.assets.sprout import (
+  SPROUT_ACTION_SCALE,
+  SPROUT_FOOT_COLLISION_PATTERN,
+  SPROUT_TRACKED_BODIES,
+  get_sprout_robot_cfg,
+)
 from supermimic.representations import (
   PROPRIO_NOISE_HALF_WIDTHS,
   assemble_anchor_window,
@@ -159,11 +168,11 @@ def _goal_obs_group() -> ObservationGroupCfg:
   )
 
 
-def gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
-  """Create generalized-coordinate world model environment configuration based on G1 tracking."""
-  cfg = unitree_g1_flat_tracking_env_cfg(play=play)
-
-  cfg.commands["motion"].anchor_body_name = "pelvis"
+def _apply_gencoord_supermimic_overrides(
+  cfg: ManagerBasedRlEnvCfg, anchor_body_name: str
+) -> ManagerBasedRlEnvCfg:
+  """Apply SuperMimic GenCoord observations, DR events, rewards, and terminations."""
+  cfg.commands["motion"].anchor_body_name = anchor_body_name
 
   cfg.observations["actor"] = _sensor_actor_group()
 
@@ -197,6 +206,68 @@ def gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   cfg.terminations.pop("ee_body_pos", None)
 
+  return cfg
+
+
+def gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Create generalized-coordinate world model environment configuration based on G1 tracking."""
+  cfg = unitree_g1_flat_tracking_env_cfg(play=play)
+  return _apply_gencoord_supermimic_overrides(cfg, anchor_body_name="pelvis")
+
+
+def sprout_flat_tracking_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Create Fauna Robotics Sprout flat terrain tracking configuration."""
+  cfg = make_tracking_env_cfg()
+
+  cfg.scene.entities = {"robot": get_sprout_robot_cfg()}
+  cfg.scene.sensors = ()
+
+  joint_pos_action = cfg.actions["joint_pos"]
+  assert isinstance(joint_pos_action, JointPositionActionCfg)
+  joint_pos_action.scale = SPROUT_ACTION_SCALE
+
+  motion_cmd = cfg.commands["motion"]
+  assert isinstance(motion_cmd, MotionCommandCfg)
+  motion_cmd.anchor_body_name = "torso_link"
+  motion_cmd.body_names = SPROUT_TRACKED_BODIES
+
+  cfg.events["foot_friction"].params[
+    "asset_cfg"
+  ].geom_names = SPROUT_FOOT_COLLISION_PATTERN
+  cfg.events["base_com"].params["asset_cfg"].body_names = ("torso_link",)
+  cfg.events["base_com"].params["ranges"] = {
+    0: (-0.02, 0.02),
+    1: (-0.03, 0.03),
+    2: (-0.03, 0.03),
+  }
+
+  cfg.terminations["anchor_pos"].params["threshold"] = 0.20
+
+  cfg.sim.nconmax = 64
+  cfg.sim.njmax = 300
+
+  cfg.viewer.body_name = "torso_link"
+  cfg.viewer.distance = 2.2
+
+  if play:
+    cfg.episode_length_s = int(1e9)
+    cfg.observations["actor"].enable_corruption = False
+    cfg.events.pop("push_robot", None)
+    motion_cmd.pose_range = {}
+    motion_cmd.velocity_range = {}
+    motion_cmd.sampling_mode = "start"
+
+  return cfg
+
+
+def sprout_gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Create generalized-coordinate world model env configuration for Sprout."""
+  cfg = sprout_flat_tracking_env_cfg(play=play)
+  cfg = _apply_gencoord_supermimic_overrides(cfg, anchor_body_name="torso_link")
+  # Sprout uses SPROUT_ACTION_SCALE=0.25 (~2.2x smaller than G1's ~0.55), so
+  # raw action steps are ~2.2x larger for the same joint velocity (~4.8x in L2).
+  # Scale action_rate_l2 from -0.1 -> -0.025 to match G1's physical smoothness.
+  cfg.rewards["action_rate_l2"].weight = -0.025
   return cfg
 
 

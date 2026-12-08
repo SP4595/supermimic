@@ -52,6 +52,8 @@ class SuperMimicRunnerCfg:
   wandb_project: str = "supermimic"
   run_name: str | None = None
   wandb_run_path: str | None = None
+  resume_dir: str | None = None
+  """Local checkpoint directory to resume from (loads world_model.pt, actor.pt, and critic.pt)."""
   headless: bool = True
   buffer_size: int = 1000
   representation: str = "gencoord"  # "gencoord" or "maxcoord"
@@ -202,6 +204,34 @@ def load_wandb_checkpoint(wandb_run_path: str, wm: WorldModel, device: str) -> N
   )
 
 
+def load_local_world_model(resume_dir: str, wm: WorldModel, device: str) -> None:
+  """Warm-start ``wm`` from a local checkpoint directory."""
+  wm_path = Path(resume_dir).expanduser() / "world_model.pt"
+  if not wm_path.exists():
+    raise FileNotFoundError(f"World model checkpoint not found: {wm_path}")
+  print(f"[INFO] Loading World Model from local checkpoint: {wm_path}")
+  wm.load_bundle(torch.load(wm_path, map_location=device))
+
+
+def load_local_policy(
+  resume_dir: str,
+  actor: MultiEncoderAE,
+  critic: torch.nn.Module | None,
+  device: str,
+) -> None:
+  """Restore actor (and optional critic) weights from a local checkpoint directory."""
+  ckpt_dir = Path(resume_dir).expanduser()
+  actor_path = ckpt_dir / "actor.pt"
+  if actor_path.exists():
+    print(f"[INFO] Loading Actor from local checkpoint: {actor_path}")
+    actor.load_state_dict(torch.load(actor_path, map_location=device))
+  if critic is not None:
+    critic_path = ckpt_dir / "critic.pt"
+    if critic_path.exists():
+      print(f"[INFO] Loading Critic from local checkpoint: {critic_path}")
+      critic.load_state_dict(torch.load(critic_path, map_location=device))
+
+
 class Ratio:
   def __init__(self, ratio: float) -> None:
     self._ratio = ratio
@@ -263,8 +293,12 @@ class SuperMimicRunner:
     self._num_goals = wm.num_goals
     self._num_actions = wm.num_actions
 
+    if self.cfg.wandb_run_path is not None and self.cfg.resume_dir is not None:
+      raise ValueError("Cannot specify both wandb_run_path and resume_dir")
     if self.cfg.wandb_run_path is not None:
       load_wandb_checkpoint(self.cfg.wandb_run_path, wm, self.device)
+    elif self.cfg.resume_dir is not None:
+      load_local_world_model(self.cfg.resume_dir, wm, self.device)
 
     self.action_manager = self.env.unwrapped.action_manager
     self.motion_cmd = self.env.unwrapped.command_manager.get_term("motion")
@@ -444,6 +478,9 @@ class SuperMimicRunner:
       self.cfg.critic_hidden_dims,
       output_dim=1,
     ).to(self.device)
+
+    if self.cfg.resume_dir is not None:
+      load_local_policy(self.cfg.resume_dir, actor, critic, self.device)
 
     policy_cfg = self.cfg.policy
 

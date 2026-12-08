@@ -218,3 +218,6 @@ __marimo__/
 **/logs/
 **/wandb/*
 **/artifacts/
+data/
+motions/
+reports/

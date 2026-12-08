@@ -1,0 +1,9 @@
+Sprout robot models
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+These models (URDF, MJCF, USD, meshes and textures) are licensed under CC BY 4.0 (see
+../LICENSE), for example for simulation, research and development. Except as stated in that
+license, no rights are granted under any patent, design or other intellectual property right. To
+the extent any such right applies to these files, you may reproduce, modify, share and simulate
+them as that license permits. No right is granted to make, sell or import a physical robot or
+robot part based on them. No trademark rights are granted.

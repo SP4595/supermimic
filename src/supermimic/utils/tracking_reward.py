@@ -53,6 +53,8 @@ def tracking_reward(
   target_ang_vel: torch.Tensor,
   soft_joint_pos_limits: torch.Tensor,
   dt: float,
+  action_rate_weight: float = 0.1,
+  joint_limit_weight: float = 2.0,
 ) -> torch.Tensor:
   """Gaussian-kernel reward matching the motion-tracking env.
 
@@ -83,4 +85,6 @@ def tracking_reward(
   joint_pos, _ = joint_state.chunk(2, dim=-1)
   lo, hi = soft_joint_pos_limits.unbind(-1)
   joint_limit = ((lo - joint_pos).clamp(min=0) + (joint_pos - hi).clamp(min=0)).sum(-1)
-  return dt * (reward - 0.1 * action_rate - 2.0 * joint_limit)
+  return dt * (
+    reward - action_rate_weight * action_rate - joint_limit_weight * joint_limit
+  )

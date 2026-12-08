@@ -1,0 +1,471 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="sprout">
+  <default>
+    <default class="robot">
+      <default class="motor">
+        <joint />
+        <motor />
+      </default>
+      <default class="visual">
+        <geom material="visualgeom" contype="0" conaffinity="0" group="2" />
+      </default>
+      <default class="collision">
+        <geom material="collision_material" condim="3" contype="0" conaffinity="1" priority="1" group="1" solref="0.005 1" solimp="0.99 0.999 0.00001" friction="1 0.01 0.01" />
+      </default>
+    </default>
+  </default>
+
+  <compiler angle="radian" />
+
+  <asset>
+    <material name="default_material" rgba="0.7 0.7 0.7 1" />
+    <material name="collision_material" rgba="1.0 0.28 0.1 0.9" />
+    <mesh name="torso_link.obj" file="meshes/visual/torso_link.obj" />
+    <mesh name="pelvis_link.obj" file="meshes/visual/pelvis_link.obj" />
+    <mesh name="left_hip_link.obj" file="meshes/visual/left_hip_link.obj" />
+    <mesh name="left_femur_upper_link.obj" file="meshes/visual/left_femur_upper_link.obj" />
+    <mesh name="left_femur_lower_link.obj" file="meshes/visual/left_femur_lower_link.obj" />
+    <mesh name="left_knee_collision.stl" file="meshes/collision/left_knee_collision.stl" />
+    <mesh name="left_medial_knee_cap_collision.stl" file="meshes/collision/left_medial_knee_cap_collision.stl" />
+    <mesh name="left_lateral_knee_cap_collision.stl" file="meshes/collision/left_lateral_knee_cap_collision.stl" />
+    <mesh name="left_tibia_link.obj" file="meshes/visual/left_tibia_link.obj" />
+    <mesh name="left_tibia_foam_collision.stl" file="meshes/collision/left_tibia_foam_collision.stl" />
+    <mesh name="left_foot_link.obj" file="meshes/visual/left_foot_link.obj" />
+    <mesh name="left_shoe_collision.stl" file="meshes/collision/left_shoe_collision.stl" />
+    <mesh name="left_foot_upper_collision.stl" file="meshes/collision/left_foot_upper_collision.stl" />
+    <mesh name="left_ankle_bracket_collision.stl" file="meshes/collision/left_ankle_bracket_collision.stl" />
+    <mesh name="right_hip_link.obj" file="meshes/visual/right_hip_link.obj" />
+    <mesh name="right_femur_upper_link.obj" file="meshes/visual/right_femur_upper_link.obj" />
+    <mesh name="right_femur_lower_link.obj" file="meshes/visual/right_femur_lower_link.obj" />
+    <mesh name="right_knee_collision.stl" file="meshes/collision/right_knee_collision.stl" />
+    <mesh name="right_medial_knee_cap_collision.stl" file="meshes/collision/right_medial_knee_cap_collision.stl" />
+    <mesh name="right_lateral_knee_cap_collision.stl" file="meshes/collision/right_lateral_knee_cap_collision.stl" />
+    <mesh name="right_tibia_link.obj" file="meshes/visual/right_tibia_link.obj" />
+    <mesh name="right_tibia_foam_collision.stl" file="meshes/collision/right_tibia_foam_collision.stl" />
+    <mesh name="right_foot_link.obj" file="meshes/visual/right_foot_link.obj" />
+    <mesh name="right_shoe_collision.stl" file="meshes/collision/right_shoe_collision.stl" />
+    <mesh name="right_foot_upper_collision.stl" file="meshes/collision/right_foot_upper_collision.stl" />
+    <mesh name="right_ankle_bracket_collision.stl" file="meshes/collision/right_ankle_bracket_collision.stl" />
+    <mesh name="neck_link.obj" file="meshes/visual/neck_link.obj" />
+    <mesh name="head_link.obj" file="meshes/visual/head_link.obj" />
+    <mesh name="right_eyebrow_link.obj" file="meshes/visual/right_eyebrow_link.obj" />
+    <mesh name="left_eyebrow_link.obj" file="meshes/visual/left_eyebrow_link.obj" />
+    <mesh name="left_shoulder_link.obj" file="meshes/visual/left_shoulder_link.obj" />
+    <mesh name="left_humerus_upper_link.obj" file="meshes/visual/left_humerus_upper_link.obj" />
+    <mesh name="left_humerus_lower_link.obj" file="meshes/visual/left_humerus_lower_link.obj" />
+    <mesh name="left_radius_link.obj" file="meshes/visual/left_radius_link.obj" />
+    <mesh name="left_wrist_link.obj" file="meshes/visual/left_wrist_link.obj" />
+    <mesh name="left_gripper_lower_link.obj" file="meshes/visual/left_gripper_lower_link.obj" />
+    <mesh name="left_lower_proximal_gripper_pad_collision.stl" file="meshes/collision/left_lower_proximal_gripper_pad_collision.stl" />
+    <mesh name="left_lower_distal_gripper_pad_collision.stl" file="meshes/collision/left_lower_distal_gripper_pad_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_0_collision.stl" file="meshes/collision/left_lower_gripper_tpu_0_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_1_collision.stl" file="meshes/collision/left_lower_gripper_tpu_1_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_2_collision.stl" file="meshes/collision/left_lower_gripper_tpu_2_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_3_collision.stl" file="meshes/collision/left_lower_gripper_tpu_3_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_4_collision.stl" file="meshes/collision/left_lower_gripper_tpu_4_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_5_collision.stl" file="meshes/collision/left_lower_gripper_tpu_5_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_6_collision.stl" file="meshes/collision/left_lower_gripper_tpu_6_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_7_collision.stl" file="meshes/collision/left_lower_gripper_tpu_7_collision.stl" />
+    <mesh name="left_lower_gripper_tpu_8_collision.stl" file="meshes/collision/left_lower_gripper_tpu_8_collision.stl" />
+    <mesh name="left_gripper_upper_link.obj" file="meshes/visual/left_gripper_upper_link.obj" />
+    <mesh name="left_upper_gripper_0_collision.stl" file="meshes/collision/left_upper_gripper_0_collision.stl" />
+    <mesh name="left_upper_gripper_1_collision.stl" file="meshes/collision/left_upper_gripper_1_collision.stl" />
+    <mesh name="left_upper_gripper_2_collision.stl" file="meshes/collision/left_upper_gripper_2_collision.stl" />
+    <mesh name="left_upper_gripper_3_collision.stl" file="meshes/collision/left_upper_gripper_3_collision.stl" />
+    <mesh name="left_upper_gripper_4_collision.stl" file="meshes/collision/left_upper_gripper_4_collision.stl" />
+    <mesh name="left_upper_gripper_5_collision.stl" file="meshes/collision/left_upper_gripper_5_collision.stl" />
+    <mesh name="left_upper_gripper_6_collision.stl" file="meshes/collision/left_upper_gripper_6_collision.stl" />
+    <mesh name="left_upper_gripper_7_collision.stl" file="meshes/collision/left_upper_gripper_7_collision.stl" />
+    <mesh name="left_upper_gripper_8_collision.stl" file="meshes/collision/left_upper_gripper_8_collision.stl" />
+    <mesh name="left_upper_gripper_9_collision.stl" file="meshes/collision/left_upper_gripper_9_collision.stl" />
+    <mesh name="left_upper_gripper_10_collision.stl" file="meshes/collision/left_upper_gripper_10_collision.stl" />
+    <mesh name="left_upper_distal_gripper_pad_collision.stl" file="meshes/collision/left_upper_distal_gripper_pad_collision.stl" />
+    <mesh name="left_upper_proximal_gripper_pad_collision.stl" file="meshes/collision/left_upper_proximal_gripper_pad_collision.stl" />
+    <mesh name="right_shoulder_link.obj" file="meshes/visual/right_shoulder_link.obj" />
+    <mesh name="right_humerus_upper_link.obj" file="meshes/visual/right_humerus_upper_link.obj" />
+    <mesh name="right_humerus_lower_link.obj" file="meshes/visual/right_humerus_lower_link.obj" />
+    <mesh name="right_radius_link.obj" file="meshes/visual/right_radius_link.obj" />
+    <mesh name="right_wrist_link.obj" file="meshes/visual/right_wrist_link.obj" />
+    <mesh name="right_gripper_lower_link.obj" file="meshes/visual/right_gripper_lower_link.obj" />
+    <mesh name="right_lower_proximal_gripper_pad_collision.stl" file="meshes/collision/right_lower_proximal_gripper_pad_collision.stl" />
+    <mesh name="right_lower_distal_gripper_pad_collision.stl" file="meshes/collision/right_lower_distal_gripper_pad_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_0_collision.stl" file="meshes/collision/right_lower_gripper_tpu_0_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_1_collision.stl" file="meshes/collision/right_lower_gripper_tpu_1_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_2_collision.stl" file="meshes/collision/right_lower_gripper_tpu_2_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_3_collision.stl" file="meshes/collision/right_lower_gripper_tpu_3_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_4_collision.stl" file="meshes/collision/right_lower_gripper_tpu_4_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_5_collision.stl" file="meshes/collision/right_lower_gripper_tpu_5_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_6_collision.stl" file="meshes/collision/right_lower_gripper_tpu_6_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_7_collision.stl" file="meshes/collision/right_lower_gripper_tpu_7_collision.stl" />
+    <mesh name="right_lower_gripper_tpu_8_collision.stl" file="meshes/collision/right_lower_gripper_tpu_8_collision.stl" />
+    <mesh name="right_gripper_upper_link.obj" file="meshes/visual/right_gripper_upper_link.obj" />
+    <mesh name="head_link_collision.obj" file="meshes/collision/head_link.obj" />
+    <mesh name="left_eyebrow_link_collision.obj" file="meshes/collision/left_eyebrow_link.obj" />
+    <mesh name="left_femur_lower_link_collision.obj" file="meshes/collision/left_femur_lower_link.obj" />
+    <mesh name="left_femur_upper_link_collision.obj" file="meshes/collision/left_femur_upper_link.obj" />
+    <mesh name="left_lower_gripper_housing_collision.stl" file="meshes/collision/left_lower_gripper_housing_collision.stl" />
+    <mesh name="left_hip_link_collision.obj" file="meshes/collision/left_hip_link.obj" />
+    <mesh name="left_humerus_lower_link_collision.obj" file="meshes/collision/left_humerus_lower_link.obj" />
+    <mesh name="left_humerus_upper_link_collision.obj" file="meshes/collision/left_humerus_upper_link.obj" />
+    <mesh name="left_radius_link_collision.obj" file="meshes/collision/left_radius_link.obj" />
+    <mesh name="left_shoulder_link_collision.obj" file="meshes/collision/left_shoulder_link.obj" />
+    <mesh name="left_tibia_link_collision.obj" file="meshes/collision/left_tibia_link.obj" />
+    <mesh name="left_wrist_link_collision.obj" file="meshes/collision/left_wrist_link.obj" />
+    <mesh name="neck_link_collision.obj" file="meshes/collision/neck_link.obj" />
+    <mesh name="pelvis_link_collision.obj" file="meshes/collision/pelvis_link.obj" />
+    <mesh name="right_eyebrow_link_collision.obj" file="meshes/collision/right_eyebrow_link.obj" />
+    <mesh name="right_femur_lower_link_collision.obj" file="meshes/collision/right_femur_lower_link.obj" />
+    <mesh name="right_femur_upper_link_collision.obj" file="meshes/collision/right_femur_upper_link.obj" />
+    <mesh name="right_lower_gripper_housing_collision.stl" file="meshes/collision/right_lower_gripper_housing_collision.stl" />
+    <mesh name="right_hip_link_collision.obj" file="meshes/collision/right_hip_link.obj" />
+    <mesh name="right_humerus_lower_link_collision.obj" file="meshes/collision/right_humerus_lower_link.obj" />
+    <mesh name="right_humerus_upper_link_collision.obj" file="meshes/collision/right_humerus_upper_link.obj" />
+    <mesh name="right_radius_link_collision.obj" file="meshes/collision/right_radius_link.obj" />
+    <mesh name="right_shoulder_link_collision.obj" file="meshes/collision/right_shoulder_link.obj" />
+    <mesh name="right_tibia_link_collision.obj" file="meshes/collision/right_tibia_link.obj" />
+    <mesh name="right_wrist_link_collision.obj" file="meshes/collision/right_wrist_link.obj" />
+    <mesh name="torso_link_collision.obj" file="meshes/collision/torso_link.obj" />
+    <mesh name="right_upper_gripper_0_collision.stl" file="meshes/collision/right_upper_gripper_0_collision.stl" />
+    <mesh name="right_upper_gripper_1_collision.stl" file="meshes/collision/right_upper_gripper_1_collision.stl" />
+    <mesh name="right_upper_gripper_2_collision.stl" file="meshes/collision/right_upper_gripper_2_collision.stl" />
+    <mesh name="right_upper_gripper_3_collision.stl" file="meshes/collision/right_upper_gripper_3_collision.stl" />
+    <mesh name="right_upper_gripper_4_collision.stl" file="meshes/collision/right_upper_gripper_4_collision.stl" />
+    <mesh name="right_upper_gripper_5_collision.stl" file="meshes/collision/right_upper_gripper_5_collision.stl" />
+    <mesh name="right_upper_gripper_6_collision.stl" file="meshes/collision/right_upper_gripper_6_collision.stl" />
+    <mesh name="right_upper_gripper_7_collision.stl" file="meshes/collision/right_upper_gripper_7_collision.stl" />
+    <mesh name="right_upper_gripper_8_collision.stl" file="meshes/collision/right_upper_gripper_8_collision.stl" />
+    <mesh name="right_upper_gripper_9_collision.stl" file="meshes/collision/right_upper_gripper_9_collision.stl" />
+    <mesh name="right_upper_gripper_10_collision.stl" file="meshes/collision/right_upper_gripper_10_collision.stl" />
+    <mesh name="right_upper_distal_gripper_pad_collision.stl" file="meshes/collision/right_upper_distal_gripper_pad_collision.stl" />
+    <mesh name="right_upper_proximal_gripper_pad_collision.stl" file="meshes/collision/right_upper_proximal_gripper_pad_collision.stl" />
+    <texture name="robot_diffuse" type="2d" file="textures/robot_D.png" />
+    <texture name="robot_normal" type="2d" file="textures/robot_N.png" />
+    <material name="visualgeom" texture="robot_diffuse" texrepeat="1 1" texuniform="false" />
+  </asset>
+
+  <worldbody>
+    <body name="torso_link" pos="0.0 0.0 0.5472" quat="1 0 0 0" childclass="robot">
+      <freejoint name="floating_base" />
+      <inertial pos="-0.009034 0.001535 0.178877" mass="7.656911" fullinertia="0.079051 0.066601 0.031291 -0.000144 0.002731 0.000748" />
+      <geom name="torso_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="torso_link_collision.obj" class="collision" />
+      <geom name="torso_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="torso_link.obj" class="visual" />
+      <body name="imu_link" pos="0.010281 0.051975 0.05163" quat="0.0 0.0 0.0 1.0" />
+      <body name="pelvis_link" pos="0 0 -0.0002" quat="1.0 0.0 0.0 0.0">
+        <joint name="waist_yaw_joint" type="hinge" ref="0.0" class="motor" range="-1.047198 1.047198" axis="0 0 1" />
+        <inertial pos="-0.000185 -0 -0.033269" mass="1.923179" fullinertia="0.004428 0.002321 0.004388 0 0.000023 -0" />
+        <geom name="pelvis_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="pelvis_link_collision.obj" class="collision" />
+        <geom name="pelvis_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="pelvis_link.obj" class="visual" />
+        <body name="left_hip_link" pos="0 0.069 -0.05" quat="0.976296 -0.216439 0.0 0.0">
+          <joint name="left_hip_pitch_joint" type="hinge" ref="0.0" class="motor" range="-3.141593 1.570796" axis="0 1 0" />
+          <inertial pos="-0.001168 0.043672 -0.034645" mass="0.9603" fullinertia="0.001317 0.000963 0.000944 0.000016 -0.00001 0.000172" />
+          <geom name="left_hip_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_hip_link_collision.obj" class="collision" />
+          <geom name="left_hip_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_hip_link.obj" class="visual" />
+          <body name="left_femur_upper_link" pos="0.033 0.048982 -0.041155" quat="0.976296 0.216439 0.0 0.0">
+            <joint name="left_hip_roll_joint" type="hinge" ref="0.0" class="motor" range="-0.785398 2.094395" axis="1 0 0" />
+            <inertial pos="-0.029689 0 -0.078693" mass="0.830452" fullinertia="0.001706 0.001868 0.0008 -0 -0.000017 0" />
+            <geom name="left_femur_upper_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_femur_upper_link_collision.obj" class="collision" />
+            <geom name="left_femur_upper_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_femur_upper_link.obj" class="visual" />
+            <body name="left_femur_lower_link" pos="-0.031 0 -0.1285" quat="1.0 0.0 0.0 0.0">
+              <joint name="left_hip_yaw_joint" type="hinge" ref="0.0" class="motor" range="-1.570796 2.617994" axis="0 0 1" />
+              <inertial pos="-0.023831 -0.000233 -0.077074" mass="1.007395" fullinertia="0.001317 0.001588 0.000951 0.000005 -0.000217 -0.000002" />
+              <geom name="left_femur_lower_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_femur_lower_link_collision.obj" class="collision" />
+              <geom name="left_femur_lower_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_knee_collision.stl" class="collision" />
+              <geom name="left_femur_lower_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_medial_knee_cap_collision.stl" class="collision" />
+              <geom name="left_femur_lower_link_collision_3" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lateral_knee_cap_collision.stl" class="collision" />
+              <geom name="left_femur_lower_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_femur_lower_link.obj" class="visual" />
+              <body name="left_tibia_link" pos="-0.029 -0.0341 -0.0875" quat="1.0 0.0 0.0 0.0">
+                <joint name="left_knee_joint" type="hinge" ref="0.0" class="motor" range="-0.174533 2.792527" axis="0 1 0" />
+                <inertial pos="0.002086 0.029547 -0.164866" mass="1.069088" fullinertia="0.007887 0.00795 0.000821 -0.000005 -0.000202 -0.000144" />
+                <geom name="left_tibia_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_tibia_link_collision.obj" class="collision" />
+                <geom name="left_tibia_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_tibia_foam_collision.stl" class="collision" />
+                <geom name="left_tibia_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_tibia_link.obj" class="visual" />
+                <body name="left_foot_link" pos="0 0.0585 -0.223" quat="1.0 0.0 0.0 0.0">
+                  <joint name="left_ankle_joint" type="hinge" ref="0.0" class="motor" range="-1.570796 1.570796" axis="0 1 0" />
+                  <inertial pos="0.018233 -0.015722 -0.048799" mass="0.423192" fullinertia="0.000576 0.001092 0.000883 0.000066 0.000116 -0.000149" />
+                  <geom name="left_foot_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_foot_upper_collision.stl" class="collision" />
+                  <geom name="left_foot_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_shoe_collision.stl" class="collision" />
+                  <geom name="left_foot_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_ankle_bracket_collision.stl" class="collision" />
+                  <geom name="left_foot_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_foot_link.obj" class="visual" />
+                  <body name="left_sole_link" pos="0.038754 -0.0244 -0.093" quat="1.0 0.0 0.0 0.0" />
+                  <body name="left_toe_link" pos="0.111754 -0.0244 -0.093" quat="1.0 0.0 0.0 0.0" />
+                  <body name="left_heel_link" pos="-0.058246 -0.0244 -0.093" quat="1.0 0.0 0.0 0.0" />
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="right_hip_link" pos="0 -0.069 -0.05" quat="0.976296 0.216439 0.0 0.0">
+          <joint name="right_hip_pitch_joint" type="hinge" ref="0.0" class="motor" range="-3.141593 1.570796" axis="0 1 0" />
+          <inertial pos="-0.001168 -0.043672 -0.034645" mass="0.9603" fullinertia="0.001317 0.000963 0.000944 -0.000016 -0.00001 -0.000172" />
+          <geom name="right_hip_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_hip_link_collision.obj" class="collision" />
+          <geom name="right_hip_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_hip_link.obj" class="visual" />
+          <body name="right_femur_upper_link" pos="0.033 -0.048982 -0.041155" quat="0.976296 -0.216439 0.0 0.0">
+            <joint name="right_hip_roll_joint" type="hinge" ref="0.0" class="motor" range="-2.094395 0.785398" axis="1 0 0" />
+            <inertial pos="-0.029689 0 -0.078693" mass="0.830452" fullinertia="0.001706 0.001868 0.0008 -0 -0.000017 0" />
+            <geom name="right_femur_upper_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_femur_upper_link_collision.obj" class="collision" />
+            <geom name="right_femur_upper_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_femur_upper_link.obj" class="visual" />
+            <body name="right_femur_lower_link" pos="-0.031 0 -0.1285" quat="1.0 0.0 0.0 0.0">
+              <joint name="right_hip_yaw_joint" type="hinge" ref="0.0" class="motor" range="-2.617994 1.570796" axis="0 0 1" />
+              <inertial pos="-0.023831 0.000233 -0.077074" mass="1.007395" fullinertia="0.001317 0.001588 0.000951 -0.000005 -0.000217 0.000002" />
+              <geom name="right_femur_lower_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_femur_lower_link_collision.obj" class="collision" />
+              <geom name="right_femur_lower_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_knee_collision.stl" class="collision" />
+              <geom name="right_femur_lower_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_medial_knee_cap_collision.stl" class="collision" />
+              <geom name="right_femur_lower_link_collision_3" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lateral_knee_cap_collision.stl" class="collision" />
+              <geom name="right_femur_lower_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_femur_lower_link.obj" class="visual" />
+              <body name="right_tibia_link" pos="-0.029 0.0341 -0.0875" quat="1.0 0.0 0.0 0.0">
+                <joint name="right_knee_joint" type="hinge" ref="0.0" class="motor" range="-0.174533 2.792527" axis="0 1 0" />
+                <inertial pos="0.002086 -0.029547 -0.164866" mass="1.069088" fullinertia="0.007887 0.00795 0.000821 0.000005 -0.000202 0.000144" />
+                <geom name="right_tibia_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_tibia_link_collision.obj" class="collision" />
+                <geom name="right_tibia_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_tibia_foam_collision.stl" class="collision" />
+                <geom name="right_tibia_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_tibia_link.obj" class="visual" />
+                <body name="right_foot_link" pos="0 -0.0585 -0.223" quat="1.0 0.0 0.0 0.0">
+                  <joint name="right_ankle_joint" type="hinge" ref="0.0" class="motor" range="-1.570796 1.570796" axis="0 1 0" />
+                  <inertial pos="0.018233 0.015722 -0.048799" mass="0.423192" fullinertia="0.000576 0.001092 0.000883 -0.000066 0.000116 0.000149" />
+                  <geom name="right_foot_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_foot_upper_collision.stl" class="collision" />
+                  <geom name="right_foot_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_shoe_collision.stl" class="collision" />
+                  <geom name="right_foot_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_ankle_bracket_collision.stl" class="collision" />
+                  <geom name="right_foot_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_foot_link.obj" class="visual" />
+                  <body name="right_sole_link" pos="0.038754 0.0244 -0.093" quat="1.0 0.0 0.0 0.0" />
+                  <body name="right_toe_link" pos="0.111754 0.0244 -0.093" quat="1.0 0.0 0.0 0.0" />
+                  <body name="right_heel_link" pos="-0.058246 0.0244 -0.093" quat="1.0 0.0 0.0 0.0" />
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="back_right_tof_link" pos="-0.056 -0.062 0.053" quat="0.261958 -0.549516 -0.716144 0.341391" />
+      <body name="back_left_tof_link" pos="-0.056 0.062 0.053" quat="0.341391 -0.716144 -0.549516 0.261958" />
+      <body name="front_left_tof_link" pos="0.052 0.062 0.052999" quat="0.341391 -0.716144 0.549516 -0.261958" />
+      <body name="front_right_tof_link" pos="0.052 -0.062 0.052999" quat="0.261958 -0.549516 0.716144 -0.341391" />
+      <body name="neck_link" pos="0.0036 0 0.318" quat="1.0 0.0 0.0 0.0">
+        <joint name="neck_yaw_joint" type="hinge" ref="0.0" class="motor" range="-1.570796 1.570796" axis="0 0 1" />
+        <inertial pos="0.002035 0.000143 0.017728" mass="0.13184" fullinertia="0.000091 0.000071 0.000071 0 -0.000006 -0" />
+        <geom name="neck_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="neck_link_collision.obj" class="collision" />
+        <geom name="neck_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="neck_link.obj" class="visual" />
+        <body name="head_link" pos="0.0094 0.02155 0.044" quat="1.0 0.0 0.0 0.0">
+          <joint name="neck_pitch_joint" type="hinge" ref="0.0" class="motor" range="-0.785398 0.785398" axis="0 1 0" />
+          <inertial pos="0.022431 -0.020596 0.027954" mass="0.980089" fullinertia="0.002834 0.001735 0.003608 0.000021 -0.000239 0.000012" />
+          <geom name="head_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="head_link_collision.obj" class="collision" />
+          <geom name="head_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="head_link.obj" class="visual" />
+          <body name="zed_camera_link" pos="0.057246 -0.02155 0.024283" quat="0.999048 0.0 0.043619 0.0" />
+          <body name="right_eyebrow_link" pos="0.05848 -0.112963 0.058846" quat="1.0 0.0 0.0 0.0">
+            <inertial pos="-0.002288 0.015791 0.010077" mass="0.00465" fullinertia="0.000005 0.000004 0.000005 0 0 -0" />
+            <geom name="right_eyebrow_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_eyebrow_link_collision.obj" class="collision" />
+            <geom name="right_eyebrow_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_eyebrow_link.obj" class="visual" />
+          </body>
+          <body name="left_eyebrow_link" pos="0.05848 0.069864 0.058846" quat="1.0 0.0 0.0 0.0">
+            <inertial pos="-0.002289 -0.015792 0.010078" mass="0.004649" fullinertia="0.000005 0.000004 0.000005 -0 0 0" />
+            <geom name="left_eyebrow_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_eyebrow_link_collision.obj" class="collision" />
+            <geom name="left_eyebrow_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_eyebrow_link.obj" class="visual" />
+          </body>
+        </body>
+      </body>
+      <body name="left_shoulder_link" pos="0 0.099 0.285" quat="0.99863 0.052336 0.0 0.0">
+        <joint name="left_shoulder_pitch_joint" type="hinge" ref="0.0" class="motor" range="-2.617994 2.617994" axis="0 1 0" />
+        <inertial pos="-0.000774 0.03825 0" mass="0.167594" fullinertia="0.000144 0.000167 0.000228 0.000002 0 -0" />
+        <geom name="left_shoulder_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_shoulder_link_collision.obj" class="collision" />
+        <geom name="left_shoulder_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_shoulder_link.obj" class="visual" />
+        <body name="left_humerus_upper_link" pos="0.0272 0.055 0" quat="0.99863 -0.052336 0.0 0.0">
+          <joint name="left_shoulder_roll_joint" type="hinge" ref="0.0" class="motor" range="-1.902409 1.675516" axis="1 0 0" />
+          <inertial pos="-0.026346 0.047619 0.000728" mass="0.96838" fullinertia="0.002434 0.000484 0.002443 0.00006 0.000002 -0.000029" />
+          <geom name="left_humerus_upper_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_humerus_upper_link_collision.obj" class="collision" />
+          <geom name="left_humerus_upper_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_humerus_upper_link.obj" class="visual" />
+          <body name="left_humerus_lower_link" pos="-0.0272 0.119982 0.002094" quat="1.0 0.0 0.0 0.0">
+            <joint name="left_shoulder_yaw_joint" type="hinge" ref="0.0" class="motor" range="-2.268928 2.268928" axis="0 1 0" />
+            <inertial pos="0.004978 0.035746 0.003987" mass="0.17246" fullinertia="0.000218 0.000159 0.000157 -0.000023 -0.000002 0.000003" />
+            <geom name="left_humerus_lower_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_humerus_lower_link_collision.obj" class="collision" />
+            <geom name="left_humerus_lower_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_humerus_lower_link.obj" class="visual" />
+            <body name="left_radius_link" pos="0.018 0.064515 0.02833" quat="1.0 0.0 0.0 0.0">
+              <joint name="left_elbow_joint" type="hinge" ref="0.0" class="motor" range="-2.548181 0.453786" axis="0 0 1" />
+              <inertial pos="-0.007002 0.030097 -0.025779" mass="0.812982" fullinertia="0.001301 0.000437 0.001334 0.000177 -0.000002 0.000008" />
+              <geom name="left_radius_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_radius_link_collision.obj" class="collision" />
+              <geom name="left_radius_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_radius_link.obj" class="visual" />
+              <body name="left_wrist_link" pos="-0.014 0.09706 -0.02551" quat="1.0 0.0 0.0 0.0">
+                <joint name="left_wrist_roll_joint" type="hinge" ref="0.0" class="motor" range="-2.181662 2.181662" axis="0 1 0" />
+                <inertial pos="-0.000138 0.01605 0.001671" mass="0.081042" fullinertia="0.000047 0.000059 0.000067 0 -0 0.000001" />
+                <geom name="left_wrist_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_wrist_link_collision.obj" class="collision" />
+                <geom name="left_wrist_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_wrist_link.obj" class="visual" />
+                <body name="left_gripper_lower_link" pos="0.02155 0.034995 0.000611" quat="1.0 0.0 0.0 0.0">
+                  <joint name="left_wrist_pitch_joint" type="hinge" ref="0.0" class="motor" range="-1.570796 1.570796" axis="1 0 0" />
+                  <inertial pos="-0.019548 0.027029 -0.003212" mass="0.474968" fullinertia="0.000628 0.000227 0.000593 0.000009 -0.000004 0.000091" />
+                  <geom name="left_gripper_lower_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_housing_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_proximal_gripper_pad_collision.stl" class="collision" condim="4" />
+                  <geom name="left_gripper_lower_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_distal_gripper_pad_collision.stl" class="collision" condim="4" />
+                  <geom name="left_gripper_lower_link_collision_3" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_0_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_4" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_1_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_5" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_2_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_6" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_3_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_7" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_4_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_8" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_5_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_9" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_6_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_10" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_7_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_collision_11" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_lower_gripper_tpu_8_collision.stl" class="collision" />
+                  <geom name="left_gripper_lower_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_gripper_lower_link.obj" class="visual" />
+                  <body name="left_gripper_upper_link" pos="0 0.037994 0.000663" quat="1.0 0.0 0.0 0.0">
+                    <joint name="left_gripper_joint" type="hinge" ref="0.0" class="motor" range="-0.191986 1.361357" axis="1 0 0" />
+                    <inertial pos="-0.021461 0.035065 0.008867" mass="0.18861" fullinertia="0.000218 0.000122 0.000271 0.000001 -0 -0.000014" />
+                    <geom name="left_gripper_upper_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_0_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_1_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_2_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_3" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_3_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_4" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_4_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_5" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_5_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_6" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_6_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_7" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_7_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_8" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_8_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_9" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_9_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_10" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_gripper_10_collision.stl" class="collision" />
+                    <geom name="left_gripper_upper_link_collision_11" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_distal_gripper_pad_collision.stl" class="collision" condim="4" />
+                    <geom name="left_gripper_upper_link_collision_12" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_upper_proximal_gripper_pad_collision.stl" class="collision" condim="4" />
+                    <geom name="left_gripper_upper_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="left_gripper_upper_link.obj" class="visual" />
+                    <body name="left_grippertip_link" pos="-0.02155 0.103906 -0.013383" quat="0.999962 0.008726 0.0 0.0" />
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_shoulder_link" pos="0 -0.099 0.285" quat="0.99863 -0.052336 0.0 0.0">
+        <joint name="right_shoulder_pitch_joint" type="hinge" ref="0.0" class="motor" range="-2.617994 2.617994" axis="0 1 0" />
+        <inertial pos="-0.000774 -0.03825 -0" mass="0.167594" fullinertia="0.000144 0.000167 0.000228 -0.000002 -0 -0" />
+        <geom name="right_shoulder_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_shoulder_link_collision.obj" class="collision" />
+        <geom name="right_shoulder_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_shoulder_link.obj" class="visual" />
+        <body name="right_humerus_upper_link" pos="0.0272 -0.055 0" quat="0.99863 0.052336 0.0 0.0">
+          <joint name="right_shoulder_roll_joint" type="hinge" ref="0.0" class="motor" range="-1.675516 1.902409" axis="1 0 0" />
+          <inertial pos="-0.026346 -0.047619 0.000728" mass="0.96838" fullinertia="0.002434 0.000484 0.002443 -0.00006 0.000002 0.000029" />
+          <geom name="right_humerus_upper_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_humerus_upper_link_collision.obj" class="collision" />
+          <geom name="right_humerus_upper_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_humerus_upper_link.obj" class="visual" />
+          <body name="right_humerus_lower_link" pos="-0.0272 -0.119982 0.002094" quat="1.0 0.0 0.0 0.0">
+            <joint name="right_shoulder_yaw_joint" type="hinge" ref="0.0" class="motor" range="-2.268928 2.268928" axis="0 1 0" />
+            <inertial pos="0.004978 -0.035746 0.003987" mass="0.17246" fullinertia="0.000218 0.000159 0.000157 0.000023 -0.000002 -0.000003" />
+            <geom name="right_humerus_lower_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_humerus_lower_link_collision.obj" class="collision" />
+            <geom name="right_humerus_lower_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_humerus_lower_link.obj" class="visual" />
+            <body name="right_radius_link" pos="0.018 -0.064515 0.02833" quat="1.0 0.0 0.0 0.0">
+              <joint name="right_elbow_joint" type="hinge" ref="0.0" class="motor" range="-0.453786 2.548181" axis="0 0 1" />
+              <inertial pos="-0.007002 -0.030097 -0.025779" mass="0.812982" fullinertia="0.001301 0.000437 0.001334 -0.000177 -0.000002 -0.000008" />
+              <geom name="right_radius_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_radius_link_collision.obj" class="collision" />
+              <geom name="right_radius_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_radius_link.obj" class="visual" />
+              <body name="right_wrist_link" pos="-0.014 -0.09706 -0.02551" quat="1.0 0.0 0.0 0.0">
+                <joint name="right_wrist_roll_joint" type="hinge" ref="0.0" class="motor" range="-2.181662 2.181662" axis="0 1 0" />
+                <inertial pos="-0.000138 -0.01605 0.001671" mass="0.081042" fullinertia="0.000047 0.000059 0.000067 -0 -0 -0.000001" />
+                <geom name="right_wrist_link_collision" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_wrist_link_collision.obj" class="collision" />
+                <geom name="right_wrist_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_wrist_link.obj" class="visual" />
+                <body name="right_gripper_lower_link" pos="0.02155 -0.034995 0.000611" quat="1.0 0.0 0.0 0.0">
+                  <joint name="right_wrist_pitch_joint" type="hinge" ref="0.0" class="motor" range="-1.570796 1.570796" axis="1 0 0" />
+                  <inertial pos="-0.019548 -0.027029 -0.003212" mass="0.474968" fullinertia="0.000628 0.000227 0.000593 -0.000009 -0.000004 -0.000091" />
+                  <geom name="right_gripper_lower_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_housing_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_proximal_gripper_pad_collision.stl" class="collision" condim="4" />
+                  <geom name="right_gripper_lower_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_distal_gripper_pad_collision.stl" class="collision" condim="4" />
+                  <geom name="right_gripper_lower_link_collision_3" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_0_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_4" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_1_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_5" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_2_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_6" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_3_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_7" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_4_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_8" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_5_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_9" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_6_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_10" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_7_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_collision_11" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_lower_gripper_tpu_8_collision.stl" class="collision" />
+                  <geom name="right_gripper_lower_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_gripper_lower_link.obj" class="visual" />
+                  <body name="right_gripper_upper_link" pos="0 -0.037994 0.000663" quat="1.0 0.0 0.0 0.0">
+                    <joint name="right_gripper_joint" type="hinge" ref="0.0" class="motor" range="-1.361357 0.191986" axis="1 0 0" />
+                    <inertial pos="-0.021461 -0.035065 0.008867" mass="0.18861" fullinertia="0.000218 0.000122 0.000271 -0.000001 -0 0.000014" />
+                    <geom name="right_gripper_upper_link_collision_0" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_0_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_1" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_1_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_2" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_2_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_3" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_3_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_4" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_4_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_5" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_5_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_6" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_6_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_7" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_7_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_8" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_8_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_9" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_9_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_10" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_gripper_10_collision.stl" class="collision" />
+                    <geom name="right_gripper_upper_link_collision_11" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_distal_gripper_pad_collision.stl" class="collision" condim="4" />
+                    <geom name="right_gripper_upper_link_collision_12" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_upper_proximal_gripper_pad_collision.stl" class="collision" condim="4" />
+                    <geom name="right_gripper_upper_link_visual" pos="0 0 0" quat="1.0 0.0 0.0 0.0" type="mesh" mesh="right_gripper_upper_link.obj" class="visual" />
+                    <body name="right_grippertip_link" pos="-0.02155 -0.103906 -0.013383" quat="0.999962 -0.008726 0.0 0.0" />
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <site name="torso_link_site" pos="0 0 0" quat="1 0 0 0" />
+      <camera name="front_camera" mode="track" fovy="90.0" quat="0.0 0.0 0.707107 0.707107" pos="0.0 2.0 0.5" />
+      <camera name="side_camera" mode="track" fovy="90.0" quat="-0.5 -0.5 0.5 0.5" pos="-2.0 0.0 0.5" />
+    </body>
+  </worldbody>
+
+  <actuator>
+    <motor name="waist_yaw_joint_ctrl" joint="waist_yaw_joint" class="motor" />
+    <motor name="left_hip_pitch_joint_ctrl" joint="left_hip_pitch_joint" class="motor" />
+    <motor name="left_hip_roll_joint_ctrl" joint="left_hip_roll_joint" class="motor" />
+    <motor name="left_hip_yaw_joint_ctrl" joint="left_hip_yaw_joint" class="motor" />
+    <motor name="left_knee_joint_ctrl" joint="left_knee_joint" class="motor" />
+    <motor name="left_ankle_joint_ctrl" joint="left_ankle_joint" class="motor" />
+    <motor name="right_hip_pitch_joint_ctrl" joint="right_hip_pitch_joint" class="motor" />
+    <motor name="right_hip_roll_joint_ctrl" joint="right_hip_roll_joint" class="motor" />
+    <motor name="right_hip_yaw_joint_ctrl" joint="right_hip_yaw_joint" class="motor" />
+    <motor name="right_knee_joint_ctrl" joint="right_knee_joint" class="motor" />
+    <motor name="right_ankle_joint_ctrl" joint="right_ankle_joint" class="motor" />
+    <motor name="neck_yaw_joint_ctrl" joint="neck_yaw_joint" class="motor" />
+    <motor name="neck_pitch_joint_ctrl" joint="neck_pitch_joint" class="motor" />
+    <motor name="left_shoulder_pitch_joint_ctrl" joint="left_shoulder_pitch_joint" class="motor" />
+    <motor name="left_shoulder_roll_joint_ctrl" joint="left_shoulder_roll_joint" class="motor" />
+    <motor name="left_shoulder_yaw_joint_ctrl" joint="left_shoulder_yaw_joint" class="motor" />
+    <motor name="left_elbow_joint_ctrl" joint="left_elbow_joint" class="motor" />
+    <motor name="left_wrist_roll_joint_ctrl" joint="left_wrist_roll_joint" class="motor" />
+    <motor name="left_wrist_pitch_joint_ctrl" joint="left_wrist_pitch_joint" class="motor" />
+    <motor name="left_gripper_joint_ctrl" joint="left_gripper_joint" class="motor" />
+    <motor name="right_shoulder_pitch_joint_ctrl" joint="right_shoulder_pitch_joint" class="motor" />
+    <motor name="right_shoulder_roll_joint_ctrl" joint="right_shoulder_roll_joint" class="motor" />
+    <motor name="right_shoulder_yaw_joint_ctrl" joint="right_shoulder_yaw_joint" class="motor" />
+    <motor name="right_elbow_joint_ctrl" joint="right_elbow_joint" class="motor" />
+    <motor name="right_wrist_roll_joint_ctrl" joint="right_wrist_roll_joint" class="motor" />
+    <motor name="right_wrist_pitch_joint_ctrl" joint="right_wrist_pitch_joint" class="motor" />
+    <motor name="right_gripper_joint_ctrl" joint="right_gripper_joint" class="motor" />
+  </actuator>
+
+  <contact>
+    <exclude body1="torso_link" body2="pelvis_link" />
+    <exclude body1="torso_link" body2="neck_link" />
+    <exclude body1="neck_link" body2="head_link" />
+    <exclude body1="pelvis_link" body2="left_hip_link" />
+    <exclude body1="left_hip_link" body2="left_femur_upper_link" />
+    <exclude body1="left_femur_upper_link" body2="left_femur_lower_link" />
+    <exclude body1="left_femur_lower_link" body2="left_tibia_link" />
+    <exclude body1="left_tibia_link" body2="left_foot_link" />
+    <exclude body1="pelvis_link" body2="right_hip_link" />
+    <exclude body1="right_hip_link" body2="right_femur_upper_link" />
+    <exclude body1="right_femur_upper_link" body2="right_femur_lower_link" />
+    <exclude body1="right_femur_lower_link" body2="right_tibia_link" />
+    <exclude body1="right_tibia_link" body2="right_foot_link" />
+    <exclude body1="torso_link" body2="left_shoulder_link" />
+    <exclude body1="left_shoulder_link" body2="left_humerus_upper_link" />
+    <exclude body1="left_humerus_upper_link" body2="left_humerus_lower_link" />
+    <exclude body1="left_humerus_lower_link" body2="left_radius_link" />
+    <exclude body1="left_radius_link" body2="left_wrist_link" />
+    <exclude body1="left_wrist_link" body2="left_gripper_lower_link" />
+    <exclude body1="left_gripper_lower_link" body2="left_gripper_upper_link" />
+    <exclude body1="torso_link" body2="right_shoulder_link" />
+    <exclude body1="right_shoulder_link" body2="right_humerus_upper_link" />
+    <exclude body1="right_humerus_upper_link" body2="right_humerus_lower_link" />
+    <exclude body1="right_humerus_lower_link" body2="right_radius_link" />
+    <exclude body1="right_radius_link" body2="right_wrist_link" />
+    <exclude body1="right_wrist_link" body2="right_gripper_lower_link" />
+    <exclude body1="right_gripper_lower_link" body2="right_gripper_upper_link" />
+    <exclude body1="head_link" body2="right_eyebrow_link" />
+    <exclude body1="head_link" body2="left_eyebrow_link" />
+  </contact>
+
+  <sensor>
+    <framepos name="torso_link_site_pos" objtype="site" objname="torso_link_site" />
+    <framequat name="torso_link_site_quat" objtype="site" objname="torso_link_site" />
+    <framelinvel name="torso_link_site_linvel" objtype="site" objname="torso_link_site" />
+    <frameangvel name="torso_link_site_angvel" objtype="site" objname="torso_link_site" />
+    <velocimeter name="torso_link_site_vel" site="torso_link_site" />
+  </sensor>
+</mujoco>
