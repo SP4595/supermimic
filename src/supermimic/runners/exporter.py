@@ -224,11 +224,14 @@ def _export_motion(
   onnx_path = _export_motion_graph(wrapper, path, filename)
   metadata = _tracking_metadata(env, run_name)
   actor_terms = list(metadata["observation_names"])
-  actor_goal_names = [
-    n
-    for n in env.observation_manager.active_terms["goal"]
-    if n != "motion_anchor_pos_b"
-  ]
+  goal_terms = list(env.observation_manager.active_terms["goal"])
+  base_goal_terms = [n for n in goal_terms if n != "motion_anchor_pos_b"]
+  # Optional-SLAM actors append [motion_anchor_pos_b, slam_valid] to the tail
+  # of actor_goal; keep ONNX metadata aligned with the input layout.
+  if "slam_valid" in actor_terms and "motion_anchor_pos_b" in goal_terms:
+    actor_goal_names = [*base_goal_terms, "motion_anchor_pos_b", "slam_valid"]
+  else:
+    actor_goal_names = base_goal_terms
   metadata["observation_names"] = actor_terms + actor_goal_names
   metadata["observation_history_lengths"] = [actor.history_length] * len(
     actor_terms

@@ -34,7 +34,9 @@ class RetargetCfg:
   freeze_neck: bool = False
   """Freeze neck joints at 0 instead of tracking human head orientation."""
   clamp_penetration: bool = True
-  """Lift per-frame shoe micro-penetration (< 0) flush with z = 0."""
+  """Lift per-frame whole-body micro-penetration (< 0) flush with z = 0."""
+  synthesize_fingers: bool = True
+  """Inject smooth, floor-aware 3-finger open/close motions into finger joints."""
   workers: int = 1
   """Number of parallel worker processes for batch retargeting."""
   skip_existing: bool = False
@@ -54,9 +56,19 @@ def _resolve_bvh_files(source: str) -> list[Path]:
 
 
 def _worker_retarget(
-  task: tuple[str, str, str, bool, float, int | None, int | None, bool],
+  task: tuple[str, str, str, bool, float, int | None, int | None, bool, bool],
 ) -> RetargetMetrics:
-  bvh, out_npz, ik_config, freeze_neck, output_fps, start, end, clamp_penetration = task
+  (
+    bvh,
+    out_npz,
+    ik_config,
+    freeze_neck,
+    output_fps,
+    start,
+    end,
+    clamp_penetration,
+    synthesize_fingers,
+  ) = task
   retargeter = SproutGmrRetargeter(
     ik_config_path=ik_config,
     freeze_neck=freeze_neck,
@@ -68,6 +80,7 @@ def _worker_retarget(
     start=start,
     end=end,
     clamp_penetration=clamp_penetration,
+    synthesize_fingers=synthesize_fingers,
   )
 
 
@@ -115,6 +128,7 @@ def main(cfg: RetargetCfg) -> None:
         start=cfg.start,
         end=cfg.end,
         clamp_penetration=cfg.clamp_penetration,
+        synthesize_fingers=cfg.synthesize_fingers,
       )
       print(_format_metrics(m), flush=True)
   else:
@@ -128,6 +142,7 @@ def main(cfg: RetargetCfg) -> None:
         cfg.start,
         cfg.end,
         cfg.clamp_penetration,
+        cfg.synthesize_fingers,
       )
       for bvh in files
     ]

@@ -121,3 +121,32 @@ WANDB_MODE=offline .venv/bin/python src/supermimic/scripts/train.py \
   --runner.policy.lr 1e-5 --runner.policy.batch-size 2048 --runner.replay-ratio 32 \
   --runner.max-iterations 3001
 ```
+
+---
+
+## 5. Optional SLAM（Inner-Map 相对轨迹）MLP Append 实验（分支 `feat/sprout-slam-append`）
+
+### 5.1 动机与核心发现
+- **问题**：原版 SuperMimic（上游 `origin/main` `5fb9229`）出于无 SLAM 纯 IMU 真机部署考虑，虽然已在 `assemble_anchor_window()` 中通过 `subtract_frame_transforms(root_pose, ref_pose)` 计算出未来 10 帧的本体系相对位置 `motion_anchor_pos_b`（30 维，供 Critic / World Model 使用），但在 `extract_actor_goal()` 与 `exporter.py` 中将其显式剔除，且 Actor `history` 仅包含 `[projected_gravity(3), base_ang_vel(3), joint_pos(27), joint_vel(27), actions(27)]`（87 维）。因此 Actor 在全局 XY 平面处于开环状态，Stage 5b 即使全身姿态跟踪已达 `3.11 cm`，训练期全局根部位置漂移均值 `error_anchor_pos` 仍达 **`38.75 cm`**。
+- **坐标不变性**：由于 `rel_pos_b` $= R(q_{\text{robot}})^T (p_{\text{ref}} - p_{\text{robot}})$ 与 `rel_ori_b` $= \text{rot6d}(q_{\text{robot}}^{-1} \otimes q_{\text{ref}})$ 同属机器人本体系相对量，世界坐标系原点与地图大小在变换中完全消去，无论机器人在 inner-map 中走到何处都不会发生位置 OOD。
+
+### 5.2 模型与输入设计（MLP Tail-Append + Zero-Init 热启动）
+从干净的 Stage 5b（`sprout-locomotion-stage5b` `03efb56`）切出独立分支 `feat/sprout-slam-append`，新增任务 `SuperMimic-GenCoord-Sprout-SLAM`（表征 `slam_gencoord`）：
+
+1. **World Model 与 Critic 100% 保持原样**：`Dynamics`（`rep_state=64` 已含 `z(1)` 与 `v_b(3)`，且积分全局 `root_pos` 误差近零）与 `Critic`（`725` 维已含完整 `wm_goal` 的 30 维 `rel_pos_b`）无需改动维度，直接无损加载 Stage 5b `world_model.pt` 与 `critic.pt`。
+2. **Actor 输入尾部追加（严格保持本体状态与目标语义对称）**：
+   - **`history`（`87 → 92` 维/帧 × 4 帧）**：尾部追加 5 维本体运动学 SLAM 特征 `[slam_lin_vel_b(3), slam_root_height(1), slam_valid(1)]`（噪声半宽 `±0.05 m/s`、`±0.02 m`、`0.0`）。
+   - **`goal_motion`（`600 → 631` 维）**：在 `[command(540), rel_ori_b(60)]` 尾部追加 `[rel_pos_b(30), slam_valid(1)]`（真实感 SLAM 位置抖动：每帧采样单一世界系 `±2 cm` 偏移 `dp_w` 统一平移全部 10 个未来路点）。
+   - **双向 `slam_valid` 门控**：同时提供给 Encoder 与 Decoder，避免 Encoder 将 `slam_valid=0` 时的全零 `rel_pos_b` 误解为“已在目标原地”；当 `slam_valid=0` 时，先加噪再强制清零所有 SLAM 通道（`history[..., 87:92] = 0`、`goal_motion[..., 600:631] = 0`）。
+3. **函数等价 Zero-Init 热启动（`expand_actor_state_dict_zero_init`）**：
+   - `obs_normalizer`（`87 → 92`）与 `goal_normalizers.motion`（`600 → 631`）原有统计量原样拷贝，新增通道初始化为 `mean=0, var=1, std=1`（既匹配物理量 `O(1)` 尺度，又保证 `slam_valid=0` 时归一化后仍严格为 `0`）。
+   - `encoders.motion.0.weight`（`600 → 631`）与 `decoder.0.weight`（`32+4×87=380 → 32+4×92=400`，按帧精确拷贝）新增列严格初始化为 `0.0`，第 0 步输出与 Stage 5b 误差 `< 1e-5`。
+4. **模态 Dropout 与 BPTT 漂移恢复训练**：
+   - `on_prob = 0.5`：50% SLAM ON / 50% SLAM OFF，防止遗忘无 SLAM 纯本体模式。
+   - `sim_toggle_prob = 0.002`（真仿真每 10s 平均约 1 次中途通断）/ `bptt_toggle_prob = 0.005`（32 步 BPTT 中约 15% 发生中途切换），训练平滑切换。
+   - `bptt_xy_perturb = 0.25 m`（`bptt_xy_perturb_prob = 0.5`）：在 50% 的 SLAM-ON BPTT 起点对平移不变的 `aux_state[:, :2]` 注入 `±25 cm` XY 偏移，直接通过可微世界模型与原版 `motion_global_root_pos (w=0.5, std=0.30m)` 奖励端到端学习闭环纠偏步态。
+
+### 5.3 训练命令与实验结果（待训练完成后补全）
+- 基础热启动权重：`logs/SuperMimic-GenCoord-Sprout/2026-12-07_16-53-44`（Stage 5b）
+- 训练集：全部 28 条清洗后平地 LAFAN1 动作（`motions/lafan1_sprout_train/*.npz`）
+- 评测维度（3 模态 × ID/OOD）：① SLAM OFF（验证是否保住 Stage 5b `3.11 / 3.37 cm`）、② SLAM ON（验证全局 XY 漂移收敛与全身精度）、③ 30 cm 初始偏移恢复 & 中途 SLAM 掉线/恢复鲁棒性。

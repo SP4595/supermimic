@@ -24,6 +24,7 @@ from supermimic.assets.sprout import (
 )
 from supermimic.representations import (
   PROPRIO_NOISE_HALF_WIDTHS,
+  SLAM_PROPRIO_NOISE_HALF_WIDTHS,
   assemble_anchor_window,
   motion_anchor_window,
   motion_goal_window,
@@ -51,6 +52,19 @@ root_lin_vel = _make_asset_obs_fn("root_link_lin_vel_w")
 root_ang_vel = _make_asset_obs_fn("root_link_ang_vel_w")
 joint_pos = _make_asset_obs_fn("joint_pos")
 joint_vel = _make_asset_obs_fn("joint_vel")
+
+
+def root_height_z(
+  env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG
+) -> torch.Tensor:
+  """Root link height ``z`` relative to env origin, ``(E, 1)``."""
+  asset = env.scene[asset_cfg.name]
+  return (asset.data.root_link_pos_w - env.scene.env_origins)[:, 2:3]
+
+
+def slam_valid_ones(env: ManagerBasedRlEnv) -> torch.Tensor:
+  """Clean raw SLAM availability flag (1.0); masked at runtime by runner/WM."""
+  return torch.ones((env.num_envs, 1), device=env.device, dtype=torch.float32)
 
 
 # ---------------------------------------------------------------------------
@@ -120,9 +134,15 @@ def motion_anchor_ori_b(
 # ---------------------------------------------------------------------------
 
 
-def _add_term(terms: dict[str, ObservationTermCfg], name: str, func, **params) -> None:
+def _add_term(
+  terms: dict[str, ObservationTermCfg],
+  name: str,
+  func,
+  noise_table: dict[str, float] = PROPRIO_NOISE_HALF_WIDTHS,
+  **params,
+) -> None:
   """Insert a proprio term keyed by ``name``; noise pulled from the shared spec."""
-  half = PROPRIO_NOISE_HALF_WIDTHS[name]
+  half = noise_table[name]
   kwargs: dict = {"func": func}
   if params:
     kwargs["params"] = params
@@ -149,6 +169,35 @@ def _sensor_actor_group() -> ObservationGroupCfg:
   return ObservationGroupCfg(
     terms=terms, concatenate_terms=True, enable_corruption=False
   )
+
+
+def _slam_sensor_actor_group() -> ObservationGroupCfg:
+  """Sensor proprio + optional SLAM self-state tail append.
+
+  Layout: ``[projected_gravity(3), base_ang_vel(3), joint_pos_rel(N),
+  joint_vel(N), actions(A), slam_lin_vel_b(3), slam_root_height(1),
+  slam_valid(1)]``.
+  """
+  group = _sensor_actor_group()
+  _add_term(
+    group.terms,
+    "slam_lin_vel_b",
+    mdp.base_lin_vel,
+    noise_table=SLAM_PROPRIO_NOISE_HALF_WIDTHS,
+  )
+  _add_term(
+    group.terms,
+    "slam_root_height",
+    root_height_z,
+    noise_table=SLAM_PROPRIO_NOISE_HALF_WIDTHS,
+  )
+  _add_term(
+    group.terms,
+    "slam_valid",
+    slam_valid_ones,
+    noise_table=SLAM_PROPRIO_NOISE_HALF_WIDTHS,
+  )
+  return group
 
 
 def _goal_obs_group() -> ObservationGroupCfg:
@@ -241,10 +290,10 @@ def sprout_flat_tracking_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     2: (-0.03, 0.03),
   }
 
-  cfg.terminations["anchor_pos"].params["threshold"] = 0.20
+  cfg.terminations["anchor_pos"].params["threshold"] = 0.25
 
-  cfg.sim.nconmax = 64
-  cfg.sim.njmax = 300
+  cfg.sim.nconmax = 128
+  cfg.sim.njmax = 450
 
   cfg.viewer.body_name = "torso_link"
   cfg.viewer.distance = 2.2
@@ -268,6 +317,13 @@ def sprout_gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   # raw action steps are ~2.2x larger for the same joint velocity (~4.8x in L2).
   # Scale action_rate_l2 from -0.1 -> -0.025 to match G1's physical smoothness.
   cfg.rewards["action_rate_l2"].weight = -0.025
+  return cfg
+
+
+def sprout_slam_gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Create Sprout GenCoord env configuration with optional SLAM actor inputs."""
+  cfg = sprout_gencoord_env_cfg(play=play)
+  cfg.observations["actor"] = _slam_sensor_actor_group()
   return cfg
 
 

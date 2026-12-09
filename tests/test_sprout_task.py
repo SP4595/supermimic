@@ -12,6 +12,7 @@ from mjlab.utils.forward_kinematics import ForwardKinematics
 import supermimic.tasks  # noqa: F401
 from supermimic.assets.sprout import (
   SPROUT_ACTION_SCALE,
+  SPROUT_FINGER_JOINTS,
   SPROUT_FOOT_COLLISION_PATTERN,
   SPROUT_TRACKED_BODIES,
   get_sprout_robot_cfg,
@@ -20,11 +21,16 @@ from supermimic.assets.sprout import (
 
 def test_sprout_task_registered():
   assert "SuperMimic-GenCoord-Sprout" in list_tasks()
+  assert "SuperMimic-GenCoord-Sprout-SLAM" in list_tasks()
   cfg = load_env_cfg("SuperMimic-GenCoord-Sprout", play=False)
   assert cfg.commands["motion"].anchor_body_name == "torso_link"
   assert cfg.commands["motion"].body_names == SPROUT_TRACKED_BODIES
   assert cfg.commands["motion"].body_names[0] == "torso_link"
+  assert len(SPROUT_TRACKED_BODIES) == 21
   assert cfg.actions["joint_pos"].scale == SPROUT_ACTION_SCALE
+  assert cfg.sim.nconmax == 128
+  assert cfg.sim.njmax == 450
+  assert cfg.terminations["anchor_pos"].params["threshold"] == 0.25
   assert set(cfg.events) == {"foot_friction", "base_com", "encoder_bias"}
   assert (
     cfg.events["foot_friction"].params["asset_cfg"].geom_names
@@ -36,9 +42,11 @@ def test_sprout_entity_and_forward_kinematics_match_mujoco():
   entity = Entity(get_sprout_robot_cfg())
   model = entity.compile()
 
-  assert model.njnt == 28  # 1 free joint + 27 hinge joints
-  assert model.nu == 27  # 27 built-in position actuators (no duplicates)
+  assert model.njnt == 32  # 1 free joint + 31 hinge joints (incl. 6 finger joints)
+  assert model.nu == 31  # 31 built-in position actuators (no duplicates)
   assert model.body(1).name == "torso_link"
+  for fname in SPROUT_FINGER_JOINTS:
+    assert mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, fname) >= 0
 
   # Sensors expected by SuperMimic proprio obs.
   sensor_names = {model.sensor(i).name for i in range(model.nsensor)}
@@ -50,7 +58,20 @@ def test_sprout_entity_and_forward_kinematics_match_mujoco():
     assert gid >= 0
     assert model.geom_type[gid] == mujoco.mjtGeom.mjGEOM_BOX
 
-  # ForwardKinematics agrees with mujoco.mj_forward across all tracked bodies.
+  # Whole-body floor contact uses condim=3 with realistic friction so hands,
+  # knees, shins, and torso can push off the floor during lying-down / get-up.
+  col_gids = [
+    gid
+    for gid in range(model.ngeom)
+    if model.geom(gid).name.endswith("_collision")
+  ]
+  assert len(col_gids) == 29  # 17 body/palm boxes + 12 finger capsules
+  for gid in col_gids:
+    assert model.geom_condim[gid] == 3
+    assert model.geom_friction[gid, 0] >= 0.5
+
+  # ForwardKinematics agrees with mujoco.mj_forward across all 21 tracked bodies
+  # (including the 6 fingertip-origin fingers with non-zero joint anchors).
   body_ids = torch.tensor(
     [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, n) for n in entity.body_names]
   )
@@ -64,7 +85,7 @@ def test_sprout_entity_and_forward_kinematics_match_mujoco():
     entity.find_bodies(SPROUT_TRACKED_BODIES, preserve_order=True)[0], dtype=torch.long
   )
   fk = ForwardKinematics(model, body_ids, joint_q_adr, tracked_rows)
-  assert len(fk.joint_names) == 27
+  assert len(fk.joint_names) == 31
 
   rng = np.random.default_rng(0)
   data = mujoco.MjData(model)
@@ -76,22 +97,64 @@ def test_sprout_entity_and_forward_kinematics_match_mujoco():
   data.qvel[:] = rng.normal(scale=0.3, size=model.nv)
   mujoco.mj_forward(model, data)
 
-  pos_fk, quat_fk, _, _ = fk(
+  # Free-joint qvel[3:6] is body-local; ForwardKinematics expects world-frame root ang vel.
+  root_ang_w = data.xmat[1].reshape(3, 3) @ data.qvel[3:6]
+  pos_fk, quat_fk, lin_fk, ang_fk = fk(
     torch.tensor(data.qpos[0:3], dtype=torch.float32).unsqueeze(0),
     torch.tensor(data.qpos[3:7], dtype=torch.float32).unsqueeze(0),
     torch.tensor(data.qpos[7:], dtype=torch.float32).unsqueeze(0),
     torch.tensor(data.qvel[0:3], dtype=torch.float32).unsqueeze(0),
-    torch.tensor(data.qvel[3:6], dtype=torch.float32).unsqueeze(0),
+    torch.tensor(root_ang_w, dtype=torch.float32).unsqueeze(0),
     torch.tensor(data.qvel[6:], dtype=torch.float32).unsqueeze(0),
   )
 
   tracked_gids = [int(body_ids[r]) for r in tracked_rows]
   pos_mj = torch.tensor(data.xpos[tracked_gids], dtype=torch.float32)
   quat_mj = torch.tensor(data.xquat[tracked_gids], dtype=torch.float32)
+  lin_mj = np.zeros((len(tracked_gids), 3))
+  ang_mj = np.zeros((len(tracked_gids), 3))
+  for i, bid in enumerate(tracked_gids):
+    vel6 = np.zeros(6)
+    mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_XBODY, bid, vel6, 0)
+    ang_mj[i] = vel6[:3]
+    lin_mj[i] = vel6[3:]
+
   assert torch.allclose(pos_fk[0], pos_mj, atol=1e-5)
   # Quaternions q and -q represent the same orientation.
   dots = (quat_fk[0] * quat_mj).sum(dim=-1).abs()
   assert torch.allclose(dots, torch.ones_like(dots), atol=1e-5)
+  assert torch.allclose(lin_fk[0], torch.tensor(lin_mj, dtype=torch.float32), atol=1e-5)
+  assert torch.allclose(ang_fk[0], torch.tensor(ang_mj, dtype=torch.float32), atol=1e-5)
+
+
+def test_three_finger_motion_synthesis_floor_safety_and_diversity():
+  from supermimic.retargeting.finger_motions import (
+    FINGER_MAX_Q,
+    FINGER_MIN_Q,
+    FINGER_OPEN_Q,
+    synthesize_three_finger_trajectories,
+  )
+
+  fps = 50.0
+  n = 1500  # 30 s
+  lz = np.full(n, 0.50)
+  rz = np.full(n, 0.50)
+  # Simulate left hand planted on floor for frames 500..750 (5 s).
+  lz[500:750] = 0.05
+
+  q = synthesize_three_finger_trajectories(
+    n, fps, "unit_test_clip", left_palm_z=lz, right_palm_z=rz
+  )
+  assert q.shape == (n, 6)
+  assert q.min() >= FINGER_MIN_Q - 1e-6
+  assert q.max() <= FINGER_MAX_Q + 1e-6
+  # Rich open-close excursion during free-hand segments.
+  assert q[:400].max() - q[:400].min() > 0.5
+  # Floor-contact window forces left fingers smoothly open.
+  assert np.abs(q[540:710, 0:3] - FINGER_OPEN_Q).max() < 0.05
+  # Velocity stays well within actuator-feasible bounds.
+  qdot = np.gradient(q, 1.0 / fps, axis=0)
+  assert np.abs(qdot).max() < 5.5
 
 
 def test_local_resume_helpers(tmp_path):
@@ -145,7 +208,7 @@ def test_sprout_reward_weights_and_wm_parity():
   dummy_rep = SimpleNamespace()
   dummy_env = SimpleNamespace(
     cfg=cfg_sprout,
-    scene={"robot": SimpleNamespace(data=SimpleNamespace(soft_joint_pos_limits=torch.zeros(1, 27, 2)))},
+    scene={"robot": SimpleNamespace(data=SimpleNamespace(soft_joint_pos_limits=torch.zeros(1, 31, 2)))},
   )
   StateRepresentation.bind(dummy_rep, dummy_env, None)  # type: ignore[arg-type]
   assert dummy_rep._action_rate_weight == 0.025
@@ -153,18 +216,18 @@ def test_sprout_reward_weights_and_wm_parity():
 
   # Verify tracking_reward scales action_rate penalty linearly with action_rate_weight.
   aux = torch.tensor([[0.0, 0.0, 0.64, 1.0, 0.0, 0.0, 0.0]])
-  pos = torch.zeros(1, 17, 3)
+  pos = torch.zeros(1, 21, 3)
   pos[0, 0, 2] = 0.64
-  rot = torch.eye(3).view(1, 1, 3, 3).repeat(1, 17, 1, 1)
-  quat = torch.tensor([1.0, 0.0, 0.0, 0.0]).view(1, 1, 4).repeat(1, 17, 1)
-  vel = torch.zeros(1, 17, 3)
-  jstate = torch.zeros(1, 54)
-  limits = torch.tensor([[-1.0, 1.0]]).repeat(27, 1)
-  a0 = torch.zeros(1, 27)
-  a1 = torch.ones(1, 27)  # sum((a1 - a0)^2) = 27.0
+  rot = torch.eye(3).view(1, 1, 3, 3).repeat(1, 21, 1, 1)
+  quat = torch.tensor([1.0, 0.0, 0.0, 0.0]).view(1, 1, 4).repeat(1, 21, 1)
+  vel = torch.zeros(1, 21, 3)
+  jstate = torch.zeros(1, 62)
+  limits = torch.tensor([[-1.0, 1.0]]).repeat(31, 1)
+  a0 = torch.zeros(1, 31)
+  a1 = torch.ones(1, 31)  # sum((a1 - a0)^2) = 31.0
   r_default = tracking_reward(aux, pos, rot, vel, vel, jstate, a1, a0, pos, quat, vel, vel, limits, 0.02)
   r_sprout = tracking_reward(
     aux, pos, rot, vel, vel, jstate, a1, a0, pos, quat, vel, vel, limits, 0.02,
     action_rate_weight=0.025,
   )
-  assert torch.allclose(r_sprout - r_default, torch.tensor([0.02 * (0.1 - 0.025) * 27.0]), atol=1e-5)
+  assert torch.allclose(r_sprout - r_default, torch.tensor([0.02 * (0.1 - 0.025) * 31.0]), atol=1e-5)

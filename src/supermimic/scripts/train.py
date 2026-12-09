@@ -77,6 +77,9 @@ def main() -> None:
   if "MaxCoord" in chosen_task and args.runner.representation == "gencoord":
     args.runner.representation = "maxcoord"
     print("[INFO] Auto-detected maxcoord representation from task_id")
+  elif "SLAM" in chosen_task and args.runner.representation == "gencoord":
+    args.runner.representation = "slam_gencoord"
+    print("[INFO] Auto-detected slam_gencoord representation from task_id")
 
   args.env.commands["motion"].sampling_mode = (
     "external" if args.runner.sampling_mode == "return" else args.runner.sampling_mode

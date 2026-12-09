@@ -23,11 +23,17 @@ from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation as R
 from scipy.spatial.transform import Slerp
 
-from supermimic.assets.sprout.sprout_constants import HOME_KEYFRAME, get_spec
+from supermimic.assets.sprout.sprout_constants import (
+  HOME_KEYFRAME,
+  SPROUT_FINGER_HOME_QPOS,
+  SPROUT_FINGER_JOINTS,
+  get_spec,
+)
 from supermimic.retargeting.bvh_lafan1 import load_lafan1_bvh
+from supermimic.retargeting.finger_motions import inject_finger_motions_into_clip
 
 DEFAULT_IK_CONFIG: Path = Path(__file__).parent / "bvh_lafan1_to_sprout.json"
-_FROZEN_JOINTS: tuple[str, ...] = ("left_gripper_joint", "right_gripper_joint")
+_FROZEN_JOINTS: tuple[str, ...] = SPROUT_FINGER_JOINTS
 
 
 @dataclass
@@ -73,15 +79,37 @@ def _extract_foot_hull_verts(
   return hulls
 
 
-def _shoe_mesh_min_z(
-  data: mujoco.MjData, foot_hulls: list[tuple[int, np.ndarray]]
+def _extract_collision_geoms(
+  model: mujoco.MjModel,
+) -> list[tuple[int, int, np.ndarray]]:
+  """Extract ``(gid, geom_type, geom_size)`` for all Sprout primitive collision geoms."""
+  out: list[tuple[int, int, np.ndarray]] = []
+  for gid in range(model.ngeom):
+    name = model.geom(gid).name
+    if not name.endswith("_collision"):
+      continue
+    gtype = int(model.geom_type[gid])
+    if gtype in (int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_CAPSULE)):
+      out.append((gid, gtype, model.geom_size[gid].copy()))
+  return out
+
+
+def _whole_body_collider_min_z(
+  data: mujoco.MjData, col_geoms: list[tuple[int, int, np.ndarray]]
 ) -> float:
-  """Exact lowest world Z over both Sprout visual shoe convex hulls."""
+  """Exact lowest world Z over all Sprout primitive box & capsule colliders."""
   lowest = math.inf
-  for gid, verts in foot_hulls:
-    r_z = data.geom_xmat[gid].reshape(3, 3)[2]
+  box_t = int(mujoco.mjtGeom.mjGEOM_BOX)
+  for gid, gtype, sz in col_geoms:
     cz = float(data.geom_xpos[gid, 2])
-    lowest = min(lowest, cz + float((verts @ r_z).min()))
+    r_z = data.geom_xmat[gid].reshape(3, 3)[2]
+    if gtype == box_t:
+      z_min = cz - float(np.abs(r_z) @ sz)
+    else:
+      # Capsule: local Z axis, size = (radius, half_length, 0).
+      z_min = cz - abs(float(r_z[2])) * float(sz[1]) - float(sz[0])
+    if z_min < lowest:
+      lowest = z_min
   return lowest
 
 
@@ -120,6 +148,7 @@ class SproutGmrRetargeter:
     self.foot_hulls = _extract_foot_hull_verts(
       self.model, ("left_foot_link_visual", "right_foot_link_visual")
     )
+    self.col_geoms = _extract_collision_geoms(self.model)
     self._body_id = {
       name: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, name)
       for name in (
@@ -160,11 +189,14 @@ class SproutGmrRetargeter:
       )
       for name in frozen_names
     ]
-    self._frozen_qpos_adrs = [
-      int(
-        self.model.jnt_qposadr[
-          mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, name)
-        ]
+    self._frozen_qpos_targets = [
+      (
+        int(
+          self.model.jnt_qposadr[
+            mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, name)
+          ]
+        ),
+        SPROUT_FINGER_HOME_QPOS if name in SPROUT_FINGER_JOINTS else 0.0,
       )
       for name in frozen_names
     ]
@@ -251,9 +283,9 @@ class SproutGmrRetargeter:
         limits=self.limits,
       )
       self.configuration.integrate_inplace(vel, dt)
-      # Keep frozen joints strictly at 0.0.
-      for adr in self._frozen_qpos_adrs:
-        self.configuration.q[adr] = 0.0
+      # Keep frozen joints strictly at their nominal target (fingers open/home, neck 0).
+      for adr, val in self._frozen_qpos_targets:
+        self.configuration.q[adr] = val
       next_err = err()
       if curr_err - next_err <= 1e-3:
         break
@@ -297,6 +329,7 @@ class SproutGmrRetargeter:
     start: int | None = None,
     end: int | None = None,
     clamp_penetration: bool = True,
+    synthesize_fingers: bool = True,
   ) -> RetargetMetrics:
     """Retarget a LAFAN1 BVH file to a 50 Hz SuperMimic Sprout ``.npz`` clip."""
     import time
@@ -311,18 +344,16 @@ class SproutGmrRetargeter:
     qpos_seq = np.empty((n_in, self.model.nq), dtype=np.float64)
     foot_errs = np.empty((n_in, 2), dtype=np.float64)
     hand_errs = np.empty((n_in, 2), dtype=np.float64)
-    shoe_min_z = np.empty(n_in, dtype=np.float64)
-    human_foot_min_z = np.empty(n_in, dtype=np.float64)
+    body_min_z = np.empty(n_in, dtype=np.float64)
+    human_body_min_z = np.empty(n_in, dtype=np.float64)
 
     for k, frame in enumerate(frames):
       q, targets = self.retarget_frame(frame, max_iter=35 if k == 0 else self.max_iter)
       qpos_seq[k] = q
       self.data.qpos[:] = q
       mujoco.mj_forward(self.model, self.data)
-      shoe_min_z[k] = _shoe_mesh_min_z(self.data, self.foot_hulls)
-      human_foot_min_z[k] = min(
-        float(frame[b][0][2]) for b in ("LeftFoot", "LeftToe", "RightFoot", "RightToe")
-      )
+      body_min_z[k] = _whole_body_collider_min_z(self.data, self.col_geoms)
+      human_body_min_z[k] = min(float(v[0][2]) for v in frame.values())
 
       # Tracking diagnostics against scaled human targets (in meters).
       foot_errs[k, 0] = np.linalg.norm(
@@ -338,25 +369,27 @@ class SproutGmrRetargeter:
         self.data.xpos[self._body_id["right_gripper_lower_link"]] - targets["RightHand"][0]
       )
 
-    # Contact-aware local floor alignment: track the human mocap's local floor
-    # baseline (canceling studio floor drift and outlier spikes), ground stance
-    # frames cleanly onto z = 0 using Sprout's exact shoe-mesh convex hull, and
-    # preserve scaled airborne height during running flight phases and jumps.
-    win = max(int(round(4.0 * input_fps)), 15)
-    human_floor_z = percentile_filter(human_foot_min_z, percentile=5, size=win, mode="nearest")
-    # 2 cm deadzone absorbs ankle/toe joint-center roll on planted stance frames.
-    human_clearance = np.maximum(0.0, human_foot_min_z - human_floor_z - 0.02)
+    # Whole-body contact-aware floor alignment: track the human mocap's lowest
+    # body joint (feet when standing/jumping, knees/hands/back/pelvis when
+    # kneeling or lying down), align Sprout's exact whole-body primitive
+    # colliders flush onto z = 0, and preserve scaled airborne jump heights.
+    win = max(int(round(10.0 * input_fps)), 15)
+    human_floor_z = percentile_filter(
+      human_body_min_z, percentile=5, size=win, mode="nearest"
+    )
+    # 2 cm deadzone absorbs ankle/joint-center roll during flat ground contact.
+    human_clearance = np.maximum(0.0, human_body_min_z - human_floor_z - 0.02)
     leg_scale = float(self.human_scale_table["LeftFootMod"])
-    desired_shoe_z = leg_scale * human_clearance
-    z_shift_per_frame = gaussian_filter1d(desired_shoe_z - shoe_min_z, sigma=1.5)
+    desired_min_z = leg_scale * human_clearance
+    z_shift_per_frame = gaussian_filter1d(desired_min_z - body_min_z, sigma=1.5)
     qpos_seq[:, 2] += z_shift_per_frame
-    shoe_min_z += z_shift_per_frame
+    body_min_z += z_shift_per_frame
 
     if clamp_penetration:
       # Lift any remaining residual micro-penetration (< 0) flush to z = 0.
-      dip = np.minimum(shoe_min_z, 0.0)
+      dip = np.minimum(body_min_z, 0.0)
       qpos_seq[:, 2] -= dip
-      shoe_min_z -= dip
+      body_min_z -= dip
 
     # Ensure root quaternion sign continuity before SLERP resampling.
     qpos_seq[:, 3:7] = _remove_quat_flips(qpos_seq[:, 3:7])
@@ -383,9 +416,34 @@ class SproutGmrRetargeter:
       [np.interp(t_out, t_in, qpos_seq[:, 7 + j]) for j in range(len(self.joint_names))]
     )
 
+    clip_name = Path(bvh_path).stem
+    if synthesize_fingers:
+      joint_pos, joint_vel = inject_finger_motions_into_clip(
+        root_pos_w,
+        root_quat_w,
+        joint_pos,
+        self.joint_names,
+        output_fps,
+        clip_name,
+        model=self.model,
+      )
+      if clamp_penetration:
+        # Lift any minor finger-tip dip below z = 0 after opening palms near ground.
+        out_min_z = np.empty(n_out, dtype=np.float64)
+        for k in range(n_out):
+          self.data.qpos[0:3] = root_pos_w[k]
+          self.data.qpos[3:7] = root_quat_w[k]
+          self.data.qpos[7:] = joint_pos[k]
+          mujoco.mj_kinematics(self.model, self.data)
+          out_min_z[k] = _whole_body_collider_min_z(self.data, self.col_geoms)
+        dip_out = np.minimum(out_min_z, 0.0)
+        if float(dip_out.min()) < -1e-4:
+          root_pos_w[:, 2] -= gaussian_filter1d(dip_out, sigma=1.0)
+    else:
+      joint_vel = np.gradient(joint_pos, dt_out, axis=0)
+
     # Compute smooth velocities at output_fps.
     root_lin_vel_w = np.gradient(root_pos_w, dt_out, axis=0)
-    joint_vel = np.gradient(joint_pos, dt_out, axis=0)
 
     # Exact world-frame angular velocity from SO(3) central differences.
     root_ang_vel_w = np.zeros((n_out, 3), dtype=np.float64)
@@ -411,7 +469,7 @@ class SproutGmrRetargeter:
 
     elapsed = time.perf_counter() - t0
     return RetargetMetrics(
-      clip_name=Path(bvh_path).stem,
+      clip_name=clip_name,
       input_frames=n_in,
       output_frames=n_out,
       input_fps=input_fps,
@@ -420,9 +478,9 @@ class SproutGmrRetargeter:
       foot_pos_err_p95_cm=float(np.percentile(foot_errs, 95) * 100.0),
       hand_pos_err_mean_cm=float(hand_errs.mean() * 100.0),
       hand_pos_err_p95_cm=float(np.percentile(hand_errs, 95) * 100.0),
-      shoe_z_min_cm=float(shoe_min_z.min() * 100.0),
-      shoe_z_p5_cm=float(np.percentile(shoe_min_z, 5) * 100.0),
-      shoe_z_median_cm=float(np.median(shoe_min_z) * 100.0),
+      shoe_z_min_cm=float(body_min_z.min() * 100.0),
+      shoe_z_p5_cm=float(np.percentile(body_min_z, 5) * 100.0),
+      shoe_z_median_cm=float(np.median(body_min_z) * 100.0),
       max_joint_vel_rads=float(np.abs(joint_vel).max()),
       p99_joint_vel_rads=float(np.percentile(np.abs(joint_vel), 99)),
       elapsed_s=elapsed,

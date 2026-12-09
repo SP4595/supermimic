@@ -66,6 +66,9 @@ def create_representation(
   if name == "gencoord":
     num_joints = infer_num_joints_from_state_dim(full_state_dim)
     rep: StateRepresentation = GenCoordRepresentation(num_joints, default_joint_pos)
+  elif name == "slam_gencoord":
+    num_joints = infer_num_joints_from_state_dim(full_state_dim)
+    rep = SlamGenCoordRepresentation(num_joints, default_joint_pos)
   elif name == "maxcoord":
     if full_state_dim % 13 != 0:
       raise ValueError(
@@ -74,7 +77,7 @@ def create_representation(
     rep = MaxCoordRepresentation(full_state_dim // 13, default_joint_pos)
   else:
     raise ValueError(
-      f"Unknown representation: {name}. Must be 'gencoord' or 'maxcoord'."
+      f"Unknown representation: {name}. Must be 'gencoord', 'slam_gencoord', or 'maxcoord'."
     )
   rep.actor_obs_mode = actor_obs_mode
   if actor_obs_mode == "proprio":
@@ -118,6 +121,16 @@ PROPRIO_NOISE_HALF_WIDTHS: dict[str, float] = {
   "joint_vel": 0.5,
   "actions": 0.0,
 }
+
+# Appended optional SLAM self-state channels in proprio history:
+# [slam_lin_vel_b(3), slam_root_height(1), slam_valid(1)]
+SLAM_PROPRIO_NOISE_HALF_WIDTHS: dict[str, float] = {
+  "slam_lin_vel_b": 0.05,
+  "slam_root_height": 0.02,
+  "slam_valid": 0.0,
+}
+SLAM_PROPRIO_DIM = 5
+SLAM_GOAL_EXTRA_DIM = GOAL_REL_POS_DIM + 1  # [rel_pos_b(3*N), slam_valid(1)]
 
 
 def term_major_to_temporal(
@@ -237,6 +250,40 @@ def assemble_anchor_window(
 _compiled_assemble_goal = torch.compile(_assemble_goal)
 
 
+def _assemble_slam_goal(
+  content: torch.Tensor,
+  root_pos: torch.Tensor,
+  root_quat: torch.Tensor,
+  target_pos: torch.Tensor,
+  target_quat: torch.Tensor,
+  slam_valid: torch.Tensor,
+  pos_noise_half_width: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+  """Assemble ``(wm_goal, actor_goal)`` with optional masked SLAM ``rel_pos_b``.
+
+  ``wm_goal`` stays clean ground-truth ``[content, rel_pos_b, rel_ori_b]`` for
+  the privileged critic. ``actor_goal`` appends ``[rel_pos_b_actor, slam_valid]``
+  to the tail of ``[content, rel_ori_b]`` so Zero-Init warm-start preserves the
+  exact base column layout ``[0:base_goal_dim]``.
+  """
+  rel_pos, rel_ori = assemble_anchor_window(
+    root_pos, root_quat, target_pos, target_quat
+  )
+  wm_goal = torch.cat([content, rel_pos, rel_ori], dim=-1)
+  if pos_noise_half_width > 0.0:
+    # Realistic per-step 3D SLAM pose jitter shifts all future waypoints together.
+    dp_w = ((torch.rand_like(root_pos) * 2 - 1) * pos_noise_half_width).detach()
+    dp_b = quat_apply_inverse(root_quat, dp_w)
+    rel_pos_actor = (
+      rel_pos.unflatten(-1, (NUM_GOAL_FRAMES, 3)) - dp_b.unsqueeze(1)
+    ).flatten(-2, -1)
+  else:
+    rel_pos_actor = rel_pos
+  rel_pos_actor = rel_pos_actor * slam_valid
+  actor_goal = torch.cat([content, rel_ori, rel_pos_actor, slam_valid], dim=-1)
+  return wm_goal, actor_goal
+
+
 class StateRepresentation(nn.Module, ABC):
   """Abstract base class for state representations.
 
@@ -255,6 +302,7 @@ class StateRepresentation(nn.Module, ABC):
   prediction_dim: int
   num_joints: int
   actor_obs_mode: Literal["rep_state", "proprio"] = "rep_state"
+  has_optional_slam: bool = False
 
   # Each channel group's nominal-error field on ``WorldModelLearnerCfg``. Every
   # representation scores the integrated root pose; subclasses add their own.
@@ -334,6 +382,17 @@ class StateRepresentation(nn.Module, ABC):
   def proprio_obs_dim(self, num_actions: int) -> int:
     """Dim of the deploy-shape sensor proprio."""
     return sum(self.proprio_term_widths(num_actions))
+
+  def actor_goal_dim(self, num_goals: int) -> int:
+    """Dim of the motion goal consumed by the actor."""
+    return actor_goal_dim(num_goals)
+
+  def mask_slam_sensor(
+    self, obs: torch.Tensor, slam_valid: torch.Tensor
+  ) -> torch.Tensor:
+    """Mask optional SLAM channels in proprio sensor obs (no-op for base reps)."""
+    del slam_valid
+    return obs
 
   def proprio_term_widths(self, num_actions: int) -> list[int]:
     """Widths of ``[projected_gravity, base_ang_vel, joint_pos, joint_vel, actions]``,
@@ -605,6 +664,112 @@ class GenCoordRepresentation(StateRepresentation):
     _, g_b, _, w_b, _, _ = decompose_rep_state(rep_state)
     qj, vj = joint_state.chunk(2, dim=-1)
     return torch.cat([g_b, w_b, qj - self._default_joint_pos, vj], dim=-1)
+
+
+class SlamGenCoordRepresentation(GenCoordRepresentation):
+  """GenCoord representation extended with optional SLAM inner-map observations.
+
+  World-model state, dynamics, and reward are 100% identical to
+  :class:`GenCoordRepresentation` (so base ``world_model.pt`` and ``critic.pt``
+  load verbatim). Only the actor-side inputs expand via tail append:
+
+  - Proprio history (+5 dims/frame):
+    ``[..., actions(A), slam_lin_vel_b(3), slam_root_height(1), slam_valid(1)]``
+  - Motion actor goal (+31 dims):
+    ``[content(2*J*N), rel_ori_b(6*N), rel_pos_b(3*N), slam_valid(1)]``
+
+  When ``slam_valid == 0``, all SLAM channels in both history and goal are
+  strictly zeroed (after noise injection) so the policy degrades cleanly to
+  pure proprioception without normalizer leakage.
+  """
+
+  has_optional_slam: bool = True
+  slam_pos_noise_half_width: float = 0.02
+
+  def actor_goal_dim(self, num_goals: int) -> int:
+    return actor_goal_dim(num_goals) + SLAM_GOAL_EXTRA_DIM
+
+  def proprio_term_widths(self, num_actions: int) -> list[int]:
+    return [*super().proprio_term_widths(num_actions), 3, 1, 1]
+
+  def proprio_noise_bounds(
+    self, num_actions: int, device: torch.device | str
+  ) -> torch.Tensor:
+    base_widths = super().proprio_term_widths(num_actions)
+    base_halves = PROPRIO_NOISE_HALF_WIDTHS.values()
+    slam_widths = [3, 1, 1]
+    slam_halves = SLAM_PROPRIO_NOISE_HALF_WIDTHS.values()
+    return torch.cat(
+      [
+        torch.full((w,), h, device=device)
+        for w, h in zip(base_widths, base_halves, strict=True)
+      ]
+      + [
+        torch.full((w,), h, device=device)
+        for w, h in zip(slam_widths, slam_halves, strict=True)
+      ]
+    )
+
+  def mask_slam_sensor(
+    self, obs: torch.Tensor, slam_valid: torch.Tensor
+  ) -> torch.Tensor:
+    """Zero ``[slam_lin_vel_b(3), slam_root_height(1)]`` and set ``slam_valid``
+    in the last 5 channels of ``obs`` (supports ``(B, D)`` and ``(B, H, D)``)."""
+    mask = slam_valid
+    while mask.ndim < obs.ndim:
+      mask = mask.unsqueeze(1)
+    slam_feats = obs[..., -SLAM_PROPRIO_DIM:-1] * mask
+    slam_flag = mask.expand_as(obs[..., -1:])
+    return torch.cat([obs[..., :-SLAM_PROPRIO_DIM], slam_feats, slam_flag], dim=-1)
+
+  def compute_actor_sensor(
+    self,
+    rep_state: torch.Tensor,
+    sim_ctx: torch.Tensor,
+    aux_state: torch.Tensor | None = None,
+    joint_state: torch.Tensor | None = None,
+    last_action: torch.Tensor | None = None,
+    sim_actor_obs: torch.Tensor | None = None,
+    noisy: bool = False,
+  ) -> torch.Tensor:
+    if self.actor_obs_mode == "rep_state":
+      return rep_state
+    if sim_actor_obs is not None:
+      obs = sim_actor_obs
+    else:
+      if aux_state is None or joint_state is None or last_action is None:
+        raise ValueError(
+          "aux_state, joint_state and last_action are required to synthesize "
+          "proprio obs (no sim_actor_obs provided)"
+        )
+      base_obs = super().compute_wm_obs(rep_state, aux_state, joint_state, sim_ctx)
+      z, _, v_b, _, _, _ = decompose_rep_state(rep_state)
+      slam_flag = torch.ones_like(z)
+      obs = torch.cat([base_obs, last_action, v_b, z, slam_flag], dim=-1)
+    if noisy:
+      obs = self.add_proprio_noise(obs)
+    return obs
+
+  def compute_wm_goal(
+    self,
+    motion: MotionLoader,
+    motion_times: torch.Tensor,
+    aux_state: torch.Tensor,
+    *,
+    slam_valid: torch.Tensor | None = None,
+    slam_pos_noise: bool = False,
+  ) -> tuple[torch.Tensor, torch.Tensor]:
+    content = motion_goal_window(motion, motion_times)
+    target_pos, target_quat = motion_anchor_window(motion, motion_times)
+    root_pos, root_quat = aux_state[..., :3], aux_state[..., 3:7]
+    if slam_valid is None:
+      slam_valid = torch.ones(
+        (root_pos.shape[0], 1), device=root_pos.device, dtype=root_pos.dtype
+      )
+    noise_hw = self.slam_pos_noise_half_width if slam_pos_noise else 0.0
+    return _assemble_slam_goal(
+      content, root_pos, root_quat, target_pos, target_quat, slam_valid, noise_hw
+    )
 
 
 class MaxCoordRepresentation(StateRepresentation):

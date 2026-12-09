@@ -38,12 +38,22 @@ class WorldModelEnv:
     task_specs: list[TaskSpec],
     history_length: int,
     termination_softness: float,
+    slam_on_prob: float = 0.5,
+    slam_bptt_toggle_prob: float = 0.005,
+    slam_bptt_xy_perturb: float = 0.25,
+    slam_bptt_xy_perturb_prob: float = 0.5,
   ) -> None:
     assert task_specs[0].name == "motion", "task_specs[0] must be the motion task"
     self.dynamics = dynamics
     self.representation = representation
     self.task_specs = task_specs
     self.history_length = history_length
+    self._has_optional_slam = getattr(representation, "has_optional_slam", False) is True
+    self._slam_on_prob = float(slam_on_prob)
+    self._slam_bptt_toggle_prob = float(slam_bptt_toggle_prob)
+    self._slam_bptt_xy_perturb = float(slam_bptt_xy_perturb)
+    self._slam_bptt_xy_perturb_prob = float(slam_bptt_xy_perturb_prob)
+    self._slam_valid: torch.Tensor | None = None
 
     # Analytic per-step reward ceiling: positive tracking-reward weights, dt-scaled.
     self.max_step_reward = env.unwrapped.step_dt * sum(
@@ -72,9 +82,32 @@ class WorldModelEnv:
     self.joint_state = self.representation.joint_state(self.rep_state)
     # Raw policy outputs (pre-scale/offset). Dynamics handles the transform;
     # the reward path consumes these directly.
-    self.last_actions = batch["prev_action"].detach()
+    self.last_actions = batch["prev_action"].detach().contiguous()
     self.sim_ctx = batch["sim_ctx"]
     self.motion_times = batch["motion_time"]
+    if self._has_optional_slam:
+      batch_size = full_states.shape[0]
+      self._slam_valid = (
+        torch.rand(
+          (batch_size, 1), device=full_states.device, dtype=full_states.dtype
+        )
+        < self._slam_on_prob
+      ).to(full_states.dtype)
+      if self._slam_bptt_xy_perturb > 0.0 and self._slam_bptt_xy_perturb_prob > 0.0:
+        perturb_mask = (self._slam_valid > 0.5) & (
+          torch.rand_like(self._slam_valid) < self._slam_bptt_xy_perturb_prob
+        )
+        xy_delta = (
+          torch.rand(
+            (batch_size, 2), device=full_states.device, dtype=full_states.dtype
+          )
+          * 2
+          - 1
+        ) * self._slam_bptt_xy_perturb
+        xy_delta = xy_delta * perturb_mask.to(xy_delta.dtype)
+        self.aux_state = torch.cat(
+          [self.aux_state[:, :2] + xy_delta, self.aux_state[:, 2:]], dim=-1
+        )
     self._update_goal()
     if self.history_length > 1:
       self._past_sensors = self._warmstart_past_sensors(batch)
@@ -101,6 +134,14 @@ class WorldModelEnv:
     )
     self.last_actions = actions
 
+    if (
+      self._has_optional_slam
+      and self._slam_valid is not None
+      and self._slam_bptt_toggle_prob > 0.0
+    ):
+      flip = torch.rand_like(self._slam_valid) < self._slam_bptt_toggle_prob
+      self._slam_valid = torch.where(flip, 1.0 - self._slam_valid, self._slam_valid)
+
     self._compute_commands()
 
     if self.history_length > 1:
@@ -113,7 +154,7 @@ class WorldModelEnv:
 
   def _synth_sensor(self) -> torch.Tensor:
     """Synthesize the actor's sensor from the current WM state."""
-    return self.representation.compute_actor_sensor(
+    sensor = self.representation.compute_actor_sensor(
       self.rep_state,
       self.sim_ctx,
       aux_state=self.aux_state,
@@ -121,6 +162,9 @@ class WorldModelEnv:
       last_action=self.last_actions,
       noisy=True,
     )
+    if self._has_optional_slam and self._slam_valid is not None:
+      sensor = self.representation.mask_slam_sensor(sensor, self._slam_valid)
+    return sensor
 
   def get_observations(self) -> TensorDict:
     history = self._latest_sensor.unsqueeze(1)
@@ -163,9 +207,18 @@ class WorldModelEnv:
   def _update_goal(self) -> None:
     """Compute the reference body state at ``motion_times`` and rebuild goals."""
     self._ref_body_state = self.motion.body_state(self.motion_times)
-    self._wm_goal_obs, actor_goal = self.representation.compute_wm_goal(
-      self.motion, self.motion_times, self.aux_state
-    )
+    if self._has_optional_slam and self._slam_valid is not None:
+      self._wm_goal_obs, actor_goal = self.representation.compute_wm_goal(
+        self.motion,
+        self.motion_times,
+        self.aux_state,
+        slam_valid=self._slam_valid,
+        slam_pos_noise=True,
+      )
+    else:
+      self._wm_goal_obs, actor_goal = self.representation.compute_wm_goal(
+        self.motion, self.motion_times, self.aux_state
+      )
     self._task_goal_obs = {"motion": actor_goal}
     for ts in self.task_specs[1:]:
       self._task_goal_obs[ts.name] = ts.extract_training_goal(
@@ -180,7 +233,10 @@ class WorldModelEnv:
     pad = batch["pad_mask"][:, :-1]  # padding is a leading run (sample_causal)
     first_real = (~pad).int().argmax(dim=1)
     shared = noisy[torch.arange(len(noisy), device=noisy.device), first_real]
-    return torch.where(pad.unsqueeze(-1), shared.unsqueeze(1), noisy)
+    past = torch.where(pad.unsqueeze(-1), shared.unsqueeze(1), noisy)
+    if self._has_optional_slam and self._slam_valid is not None:
+      past = self.representation.mask_slam_sensor(past, self._slam_valid)
+    return past
 
 
 def sample_start(

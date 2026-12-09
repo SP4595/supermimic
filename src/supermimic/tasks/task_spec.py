@@ -89,9 +89,14 @@ def make_motion_task(representation: "StateRepresentation", num_goals: int) -> T
     _, actor_goal = representation.compute_wm_goal(motion, motion_times, aux_state)
     return actor_goal
 
+  goal_dim = (
+    representation.actor_goal_dim(num_goals)
+    if getattr(representation, "has_optional_slam", False) is True
+    else actor_goal_dim(num_goals)
+  )
   return TaskSpec(
     name="motion",
-    goal_dim=actor_goal_dim(num_goals),
+    goal_dim=goal_dim,
     extract_training_goal=extract,
   )
 
