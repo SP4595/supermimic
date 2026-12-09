@@ -114,17 +114,61 @@ class WorldModelEnv:
     self._latest_sensor = self._synth_sensor()
     return self.get_observations()
 
+  def _step_dynamics(
+    self,
+    rep_state: torch.Tensor,
+    actions: torch.Tensor,
+    aux_state: torch.Tensor,
+    sim_ctx: torch.Tensor,
+  ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    next_aux, next_rep = self.dynamics(rep_state, actions, aux_state, sim_ctx)
+    next_js = self.representation.joint_state(next_rep)
+    return next_aux, next_rep, next_js
+
+  def _step_reward_and_term(
+    self,
+    rep_state: torch.Tensor,
+    aux_state: torch.Tensor,
+    joint_state: torch.Tensor,
+    actions: torch.Tensor,
+    last_actions: torch.Tensor,
+    ref_body_pos_w: torch.Tensor,
+    ref_body_quat_w: torch.Tensor,
+    ref_body_lin_vel_w: torch.Tensor,
+    ref_body_ang_vel_w: torch.Tensor,
+  ) -> tuple[torch.Tensor, torch.Tensor]:
+    term_prob = self._compute_term_prob(aux_state, ref_body_pos_w, ref_body_quat_w)
+    rewards = self.representation.compute_wm_reward_from_reference(
+      rep_state,
+      aux_state,
+      joint_state,
+      actions,
+      last_actions,
+      ref_body_pos_w,
+      ref_body_quat_w,
+      ref_body_lin_vel_w,
+      ref_body_ang_vel_w,
+    )
+    return rewards, term_prob
+
+  def compile_step_stages(self) -> None:
+    """Compile dynamics, reward/termination, command, and sensor stages separately
+    so Inductor avoids superlinear compile explosion on deep multi-body FK graphs."""
+    self._step_dynamics = torch.compile(self._step_dynamics)
+    self._step_reward_and_term = torch.compile(self._step_reward_and_term)
+    self._compute_commands = torch.compile(self._compute_commands)
+    self._synth_sensor = torch.compile(self._synth_sensor)
+    self.reset = torch.compile(self.reset)
+
   def step(
     self, actions: torch.Tensor
   ) -> tuple[TensorDict, torch.Tensor, torch.Tensor]:
     """Advance one step. Termination and reward score the post-step state against
     the pre-step reference frame, as the simulator does before advancing the clip."""
-    self.aux_state, self.rep_state = self.dynamics(
+    self.aux_state, self.rep_state, self.joint_state = self._step_dynamics(
       self.rep_state, actions, self.aux_state, self.sim_ctx
     )
-    self.joint_state = self.representation.joint_state(self.rep_state)
-    term_prob = self._compute_term_prob(self.aux_state, *self._ref_body_state[:2])
-    rewards = self.representation.compute_wm_reward_from_reference(
+    rewards, term_prob = self._step_reward_and_term(
       self.rep_state,
       self.aux_state,
       self.joint_state,

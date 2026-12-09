@@ -294,6 +294,7 @@ def sprout_flat_tracking_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   cfg.sim.nconmax = 128
   cfg.sim.njmax = 450
+  cfg.sim.mujoco.ls_iterations = 35
 
   cfg.viewer.body_name = "torso_link"
   cfg.viewer.distance = 2.2

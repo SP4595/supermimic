@@ -649,8 +649,7 @@ class SuperMimicRunner:
       slam_bptt_xy_perturb_prob=self.cfg.slam.bptt_xy_perturb_prob,
     )
     if torch.cuda.is_available():
-      self.wm_env.step = torch.compile(self.wm_env.step)
-      self.wm_env.reset = torch.compile(self.wm_env.reset)
+      self.wm_env.compile_step_stages()
 
     self._configure_reset_sampling()
 
