@@ -136,6 +136,7 @@ class WorldModelEnv:
     ref_body_quat_w: torch.Tensor,
     ref_body_lin_vel_w: torch.Tensor,
     ref_body_ang_vel_w: torch.Tensor,
+    ref_joint_pos: torch.Tensor,
   ) -> tuple[torch.Tensor, torch.Tensor]:
     term_prob = self._compute_term_prob(aux_state, ref_body_pos_w, ref_body_quat_w)
     rewards = self.representation.compute_wm_reward_from_reference(
@@ -148,6 +149,7 @@ class WorldModelEnv:
       ref_body_quat_w,
       ref_body_lin_vel_w,
       ref_body_ang_vel_w,
+      target_joint_pos=ref_joint_pos,
     )
     return rewards, term_prob
 
@@ -175,6 +177,7 @@ class WorldModelEnv:
       actions,
       self.last_actions,
       *self._ref_body_state,
+      self._ref_joint_pos,
     )
     self.last_actions = actions
 
@@ -251,6 +254,7 @@ class WorldModelEnv:
   def _update_goal(self) -> None:
     """Compute the reference body state at ``motion_times`` and rebuild goals."""
     self._ref_body_state = self.motion.body_state(self.motion_times)
+    self._ref_joint_pos = self.motion.joint_pos[self.motion_times]
     if self._has_optional_slam and self._slam_valid is not None:
       self._wm_goal_obs, actor_goal = self.representation.compute_wm_goal(
         self.motion,

@@ -8,7 +8,7 @@ import mjlab.envs.mdp as mdp
 import torch
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.actions import JointPositionActionCfg
-from mjlab.managers import ObservationGroupCfg, ObservationTermCfg
+from mjlab.managers import ObservationGroupCfg, ObservationTermCfg, RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
 from mjlab.tasks.tracking.mdp import MotionCommandCfg
@@ -65,6 +65,16 @@ def root_height_z(
 def slam_valid_ones(env: ManagerBasedRlEnv) -> torch.Tensor:
   """Clean raw SLAM availability flag (1.0); masked at runtime by runner/WM."""
   return torch.ones((env.num_envs, 1), device=env.device, dtype=torch.float32)
+
+
+def motion_joint_pos_error_exp(
+  env: ManagerBasedRlEnv, command_name: str, std: float
+) -> torch.Tensor:
+  """Gaussian-kernel joint-position tracking reward (resolves wrist/finger nullspace)."""
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  robot = env.scene["robot"]
+  error = torch.square(robot.data.joint_pos - command.joint_pos).mean(dim=-1)
+  return torch.exp(-error / std**2)
 
 
 # ---------------------------------------------------------------------------
@@ -318,6 +328,14 @@ def sprout_gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   # raw action steps are ~2.2x larger for the same joint velocity (~4.8x in L2).
   # Scale action_rate_l2 from -0.1 -> -0.025 to match G1's physical smoothness.
   cfg.rewards["action_rate_l2"].weight = -0.025
+  # Direct joint-angle tracking resolves the parallel-axis nullspace between
+  # wrist_pitch and the 3 co-axial finger joints, driving independent finger
+  # open/close precision while keeping Sim and WorldModel rewards 1:1 identical.
+  cfg.rewards["motion_joint_pos"] = RewardTermCfg(
+    func=motion_joint_pos_error_exp,
+    weight=0.75,
+    params={"command_name": "motion", "std": 0.30},
+  )
   return cfg
 
 

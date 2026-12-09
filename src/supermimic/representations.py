@@ -349,6 +349,8 @@ class StateRepresentation(nn.Module, ABC):
 
   _action_rate_weight: float = 0.1
   _joint_limit_weight: float = 2.0
+  _joint_pos_weight: float = 0.0
+  _joint_pos_std: float = 0.3
 
   def bind(self, env: ManagerBasedRlEnv, sim_context: SimContext) -> None:
     """Resolve env-dependent state needed by the reward and the proprio sensor."""
@@ -358,10 +360,14 @@ class StateRepresentation(nn.Module, ABC):
     if isinstance(rewards, dict):
       ar = rewards.get("action_rate_l2")
       jl = rewards.get("joint_limit")
+      jp = rewards.get("motion_joint_pos")
       if ar is not None:
         self._action_rate_weight = abs(float(ar.weight))
       if jl is not None:
         self._joint_limit_weight = abs(float(jl.weight))
+      if jp is not None:
+        self._joint_pos_weight = float(jp.weight)
+        self._joint_pos_std = float(jp.params.get("std", 0.3))
 
   @abstractmethod
   def joint_state(self, rep_state: torch.Tensor) -> torch.Tensor:
@@ -489,6 +495,7 @@ class StateRepresentation(nn.Module, ABC):
     target_body_quat_w: torch.Tensor,
     target_body_lin_vel_w: torch.Tensor,
     target_body_ang_vel_w: torch.Tensor,
+    target_joint_pos: torch.Tensor | None = None,
   ) -> torch.Tensor:
     """Per-env scalar reward used for WM-env rollouts.
 
@@ -510,6 +517,9 @@ class StateRepresentation(nn.Module, ABC):
       self.dt,
       action_rate_weight=self._action_rate_weight,
       joint_limit_weight=self._joint_limit_weight,
+      target_joint_pos=target_joint_pos,
+      joint_pos_weight=self._joint_pos_weight,
+      joint_pos_std=self._joint_pos_std,
     )
 
   @abstractmethod

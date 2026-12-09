@@ -55,6 +55,9 @@ def tracking_reward(
   dt: float,
   action_rate_weight: float = 0.1,
   joint_limit_weight: float = 2.0,
+  target_joint_pos: torch.Tensor | None = None,
+  joint_pos_weight: float = 0.0,
+  joint_pos_std: float = 0.3,
 ) -> torch.Tensor:
   """Gaussian-kernel reward matching the motion-tracking env.
 
@@ -83,6 +86,9 @@ def tracking_reward(
   reward = sum(w * torch.exp(-err / std**2) for err, w, std in terms)
   action_rate = torch.sum((action - last_action) ** 2, dim=-1)
   joint_pos, _ = joint_state.chunk(2, dim=-1)
+  if target_joint_pos is not None and joint_pos_weight > 0.0:
+    j_err = torch.mean((joint_pos - target_joint_pos) ** 2, dim=-1)
+    reward = reward + joint_pos_weight * torch.exp(-j_err / joint_pos_std**2)
   lo, hi = soft_joint_pos_limits.unbind(-1)
   joint_limit = ((lo - joint_pos).clamp(min=0) + (joint_pos - hi).clamp(min=0)).sum(-1)
   return dt * (
