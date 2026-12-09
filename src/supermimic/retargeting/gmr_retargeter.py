@@ -25,15 +25,14 @@ from scipy.spatial.transform import Slerp
 
 from supermimic.assets.sprout.sprout_constants import (
   HOME_KEYFRAME,
-  SPROUT_FINGER_HOME_QPOS,
-  SPROUT_FINGER_JOINTS,
+  SPROUT_GRIPPER_JOINTS,
   get_spec,
 )
 from supermimic.retargeting.bvh_lafan1 import load_lafan1_bvh
-from supermimic.retargeting.finger_motions import inject_finger_motions_into_clip
+from supermimic.retargeting.finger_motions import inject_gripper_motions_into_clip
 
 DEFAULT_IK_CONFIG: Path = Path(__file__).parent / "bvh_lafan1_to_sprout.json"
-_FROZEN_JOINTS: tuple[str, ...] = SPROUT_FINGER_JOINTS
+_FROZEN_JOINTS: tuple[str, ...] = SPROUT_GRIPPER_JOINTS
 
 
 @dataclass
@@ -196,7 +195,7 @@ class SproutGmrRetargeter:
             mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, name)
           ]
         ),
-        SPROUT_FINGER_HOME_QPOS if name in SPROUT_FINGER_JOINTS else 0.0,
+        0.0,
       )
       for name in frozen_names
     ]
@@ -418,7 +417,7 @@ class SproutGmrRetargeter:
 
     clip_name = Path(bvh_path).stem
     if synthesize_fingers:
-      joint_pos, joint_vel = inject_finger_motions_into_clip(
+      joint_pos, joint_vel = inject_gripper_motions_into_clip(
         root_pos_w,
         root_quat_w,
         joint_pos,
