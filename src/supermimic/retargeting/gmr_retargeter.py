@@ -19,7 +19,6 @@ import mink
 import mujoco
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, percentile_filter
-from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation as R
 from scipy.spatial.transform import Slerp
 
@@ -63,53 +62,26 @@ def _remove_quat_flips(quats: np.ndarray) -> np.ndarray:
   return out
 
 
-def _extract_foot_hull_verts(
-  model: mujoco.MjModel, geom_names: tuple[str, ...]
-) -> list[tuple[int, np.ndarray]]:
-  """Extract convex-hull vertices of each visual foot geom in its geom-local frame."""
-  hulls: list[tuple[int, np.ndarray]] = []
-  for name in geom_names:
-    gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)
-    mid = int(model.geom_dataid[gid])
-    vadr, vnum = int(model.mesh_vertadr[mid]), int(model.mesh_vertnum[mid])
-    verts = model.mesh_vert[vadr : vadr + vnum]
-    hull = ConvexHull(verts)
-    hulls.append((gid, verts[hull.vertices].copy()))
-  return hulls
-
-
-def _extract_collision_geoms(
+def _extract_collision_boxes(
   model: mujoco.MjModel,
-) -> list[tuple[int, int, np.ndarray]]:
-  """Extract ``(gid, geom_type, geom_size)`` for all Sprout primitive collision geoms."""
-  out: list[tuple[int, int, np.ndarray]] = []
-  for gid in range(model.ngeom):
-    name = model.geom(gid).name
-    if not name.endswith("_collision"):
-      continue
-    gtype = int(model.geom_type[gid])
-    if gtype in (int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_CAPSULE)):
-      out.append((gid, gtype, model.geom_size[gid].copy()))
-  return out
+) -> list[tuple[int, np.ndarray]]:
+  """Extract ``(gid, half_extents)`` for all Sprout primitive box colliders."""
+  box_t = int(mujoco.mjtGeom.mjGEOM_BOX)
+  return [
+    (gid, model.geom_size[gid].copy())
+    for gid in range(model.ngeom)
+    if model.geom(gid).name.endswith("_collision") and int(model.geom_type[gid]) == box_t
+  ]
 
 
 def _whole_body_collider_min_z(
-  data: mujoco.MjData, col_geoms: list[tuple[int, int, np.ndarray]]
+  data: mujoco.MjData, col_boxes: list[tuple[int, np.ndarray]]
 ) -> float:
-  """Exact lowest world Z over all Sprout primitive box & capsule colliders."""
-  lowest = math.inf
-  box_t = int(mujoco.mjtGeom.mjGEOM_BOX)
-  for gid, gtype, sz in col_geoms:
-    cz = float(data.geom_xpos[gid, 2])
-    r_z = data.geom_xmat[gid].reshape(3, 3)[2]
-    if gtype == box_t:
-      z_min = cz - float(np.abs(r_z) @ sz)
-    else:
-      # Capsule: local Z axis, size = (radius, half_length, 0).
-      z_min = cz - abs(float(r_z[2])) * float(sz[1]) - float(sz[0])
-    if z_min < lowest:
-      lowest = z_min
-  return lowest
+  """Exact lowest world Z over all Sprout primitive box colliders."""
+  return min(
+    float(data.geom_xpos[gid, 2]) - float(np.abs(data.geom_xmat[gid].reshape(3, 3)[2]) @ sz)
+    for gid, sz in col_boxes
+  )
 
 
 class SproutGmrRetargeter:
@@ -144,10 +116,7 @@ class SproutGmrRetargeter:
     self.joint_names: list[str] = [
       self.model.joint(i).name for i in range(1, self.model.njnt)
     ]
-    self.foot_hulls = _extract_foot_hull_verts(
-      self.model, ("left_foot_link_visual", "right_foot_link_visual")
-    )
-    self.col_geoms = _extract_collision_geoms(self.model)
+    self.col_geoms = _extract_collision_boxes(self.model)
     self._body_id = {
       name: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, name)
       for name in (
@@ -188,14 +157,11 @@ class SproutGmrRetargeter:
       )
       for name in frozen_names
     ]
-    self._frozen_qpos_targets = [
-      (
-        int(
-          self.model.jnt_qposadr[
-            mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, name)
-          ]
-        ),
-        0.0,
+    self._frozen_qpos_adrs = [
+      int(
+        self.model.jnt_qposadr[
+          mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, name)
+        ]
       )
       for name in frozen_names
     ]
@@ -282,9 +248,9 @@ class SproutGmrRetargeter:
         limits=self.limits,
       )
       self.configuration.integrate_inplace(vel, dt)
-      # Keep frozen joints strictly at their nominal target (fingers open/home, neck 0).
-      for adr, val in self._frozen_qpos_targets:
-        self.configuration.q[adr] = val
+      # Keep frozen joints strictly at 0.0.
+      for adr in self._frozen_qpos_adrs:
+        self.configuration.q[adr] = 0.0
       next_err = err()
       if curr_err - next_err <= 1e-3:
         break

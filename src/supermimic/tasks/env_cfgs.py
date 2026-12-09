@@ -8,7 +8,7 @@ import mjlab.envs.mdp as mdp
 import torch
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.actions import JointPositionActionCfg
-from mjlab.managers import ObservationGroupCfg, ObservationTermCfg, RewardTermCfg
+from mjlab.managers import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
 from mjlab.tasks.tracking.mdp import MotionCommandCfg
@@ -65,16 +65,6 @@ def root_height_z(
 def slam_valid_ones(env: ManagerBasedRlEnv) -> torch.Tensor:
   """Clean raw SLAM availability flag (1.0); masked at runtime by runner/WM."""
   return torch.ones((env.num_envs, 1), device=env.device, dtype=torch.float32)
-
-
-def motion_joint_pos_error_exp(
-  env: ManagerBasedRlEnv, command_name: str, std: float
-) -> torch.Tensor:
-  """Gaussian-kernel joint-position tracking reward (resolves wrist/finger nullspace)."""
-  command = cast(MotionCommand, env.command_manager.get_term(command_name))
-  robot = env.scene["robot"]
-  error = torch.square(robot.data.joint_pos - command.joint_pos).mean(dim=-1)
-  return torch.exp(-error / std**2)
 
 
 # ---------------------------------------------------------------------------
@@ -144,15 +134,9 @@ def motion_anchor_ori_b(
 # ---------------------------------------------------------------------------
 
 
-def _add_term(
-  terms: dict[str, ObservationTermCfg],
-  name: str,
-  func,
-  noise_table: dict[str, float] = PROPRIO_NOISE_HALF_WIDTHS,
-  **params,
-) -> None:
+def _add_term(terms: dict[str, ObservationTermCfg], name: str, func, **params) -> None:
   """Insert a proprio term keyed by ``name``; noise pulled from the shared spec."""
-  half = noise_table[name]
+  half = PROPRIO_NOISE_HALF_WIDTHS[name]
   kwargs: dict = {"func": func}
   if params:
     kwargs["params"] = params
@@ -182,31 +166,17 @@ def _sensor_actor_group() -> ObservationGroupCfg:
 
 
 def _slam_sensor_actor_group() -> ObservationGroupCfg:
-  """Sensor proprio + optional SLAM self-state tail append.
-
-  Layout: ``[projected_gravity(3), base_ang_vel(3), joint_pos_rel(N),
-  joint_vel(N), actions(A), slam_lin_vel_b(3), slam_root_height(1),
-  slam_valid(1)]``.
-  """
+  """Sensor proprio + optional SLAM tail ``[slam_lin_vel_b(3), slam_root_height(1), slam_valid(1)]``."""
   group = _sensor_actor_group()
-  _add_term(
-    group.terms,
-    "slam_lin_vel_b",
-    mdp.base_lin_vel,
-    noise_table=SLAM_PROPRIO_NOISE_HALF_WIDTHS,
-  )
-  _add_term(
-    group.terms,
-    "slam_root_height",
-    root_height_z,
-    noise_table=SLAM_PROPRIO_NOISE_HALF_WIDTHS,
-  )
-  _add_term(
-    group.terms,
-    "slam_valid",
-    slam_valid_ones,
-    noise_table=SLAM_PROPRIO_NOISE_HALF_WIDTHS,
-  )
+  for name, func in (
+    ("slam_lin_vel_b", mdp.base_lin_vel),
+    ("slam_root_height", root_height_z),
+    ("slam_valid", slam_valid_ones),
+  ):
+    half = SLAM_PROPRIO_NOISE_HALF_WIDTHS[name]
+    group.terms[name] = ObservationTermCfg(
+      func=func, noise=Unoise(n_min=-half, n_max=half) if half > 0 else None
+    )
   return group
 
 
@@ -324,18 +294,8 @@ def sprout_gencoord_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   """Create generalized-coordinate world model env configuration for Sprout."""
   cfg = sprout_flat_tracking_env_cfg(play=play)
   cfg = _apply_gencoord_supermimic_overrides(cfg, anchor_body_name="torso_link")
-  # Sprout uses SPROUT_ACTION_SCALE=0.25 (~2.2x smaller than G1's ~0.55), so
-  # raw action steps are ~2.2x larger for the same joint velocity (~4.8x in L2).
-  # Scale action_rate_l2 from -0.1 -> -0.025 to match G1's physical smoothness.
+  # Sprout action_scale=0.25 (~2.2x smaller than G1); scale action_rate_l2 4x to match smoothness.
   cfg.rewards["action_rate_l2"].weight = -0.025
-  # Direct joint-angle tracking resolves the parallel-axis nullspace between
-  # wrist_pitch and the 3 co-axial finger joints, driving independent finger
-  # open/close precision while keeping Sim and WorldModel rewards 1:1 identical.
-  cfg.rewards["motion_joint_pos"] = RewardTermCfg(
-    func=motion_joint_pos_error_exp,
-    weight=0.75,
-    params={"command_name": "motion", "std": 0.30},
-  )
   return cfg
 
 

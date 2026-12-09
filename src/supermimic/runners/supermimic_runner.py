@@ -22,7 +22,11 @@ from supermimic.learners.policy_learner import (
 from supermimic.learners.wm_learner import WorldModelLearner, WorldModelLearnerCfg
 from supermimic.models import Dynamics, MultiEncoderAE, build_mlp
 from supermimic.replay_buffer import FieldSpec, ReplayBuffer
-from supermimic.representations import StateRepresentation, create_representation
+from supermimic.representations import (
+  SlamGenCoordRepresentation,
+  StateRepresentation,
+  create_representation,
+)
 from supermimic.runners.exporter import export_actor_as_onnx
 from supermimic.runners.reset_sampling import ReturnSampler, ReturnSamplerCfg
 from supermimic.sim_context import SimContext
@@ -49,20 +53,12 @@ ActorCriticCfg = Annotated[
 
 @dataclass
 class SlamCfg:
-  """Optional SLAM modality dropout, sensor jitter, and BPTT drift perturbation."""
-
   on_prob: float = 0.5
-  """Probability that SLAM is enabled at episode reset / BPTT rollout start."""
   sim_toggle_prob: float = 0.002
-  """Per-step probability of toggling slam_valid mid-episode in real sim."""
   bptt_toggle_prob: float = 0.005
-  """Per-step probability of toggling slam_valid mid-rollout in WM BPTT."""
   pos_noise: float = 0.02
-  """Uniform per-axis half-width (m) for simulated SLAM 3D position jitter."""
   bptt_xy_perturb: float = 0.25
-  """Uniform per-axis XY offset half-width (m) injected at SLAM-ON BPTT starts."""
   bptt_xy_perturb_prob: float = 0.5
-  """Fraction of SLAM-ON BPTT starts receiving initial XY offset perturbation."""
 
 
 @dataclass
@@ -166,7 +162,7 @@ def build_world_model(
   ).to(device)
 
   representation.bind(env.unwrapped, sim_context)
-  if getattr(representation, "has_optional_slam", False) is True:
+  if isinstance(representation, SlamGenCoordRepresentation):
     representation.slam_pos_noise_half_width = cfg.slam.pos_noise
 
   print(
@@ -234,102 +230,6 @@ def load_local_world_model(resume_dir: str, wm: WorldModel, device: str) -> None
   wm.load_bundle(torch.load(wm_path, map_location=device))
 
 
-def expand_actor_state_dict_zero_init(
-  src_sd: dict[str, torch.Tensor], actor: MultiEncoderAE
-) -> dict[str, torch.Tensor]:
-  """Function-preserving Zero-Init expansion when warm-starting a wider actor
-  (e.g., Stage 5b 87d/600d -> Optional SLAM 92d/631d).
-
-  Existing weights and normalizer statistics are copied verbatim; newly appended
-  input columns in ``encoders.*.0.weight`` and per-frame slots in
-  ``decoder.0.weight`` are initialized to exact zero, while appended normalizer
-  channels initialize to ``mean=0, var=1, std=1`` so step-0 outputs match the
-  source checkpoint to floating-point precision.
-  """
-  curr_sd = actor.state_dict()
-  if all(
-    k in src_sd and src_sd[k].shape == v.shape for k, v in curr_sd.items()
-  ):
-    return src_sd
-
-  old_obs_dim = src_sd["obs_normalizer._mean"].shape[-1]
-  new_obs_dim = actor.obs_dim
-  latent = actor.latent_dim
-  hist = actor.history_length
-
-  expanded: dict[str, torch.Tensor] = {}
-  expanded_keys: list[str] = []
-  for k, dst_val in curr_sd.items():
-    if k not in src_sd:
-      raise KeyError(f"Missing key {k!r} in actor checkpoint")
-    src_val = src_sd[k]
-    if src_val.shape == dst_val.shape:
-      expanded[k] = src_val
-      continue
-
-    if k in (
-      "obs_normalizer._mean",
-      "obs_normalizer._var",
-      "obs_normalizer._std",
-    ) or (
-      k.startswith("goal_normalizers.")
-      and k.endswith(("._mean", "._var", "._std"))
-    ):
-      old_d, new_d = src_val.shape[-1], dst_val.shape[-1]
-      if src_val.shape[:-1] != dst_val.shape[:-1] or new_d <= old_d:
-        raise RuntimeError(
-          f"Cannot expand normalizer {k}: {tuple(src_val.shape)} -> {tuple(dst_val.shape)}"
-        )
-      out = (
-        torch.zeros_like(dst_val)
-        if k.endswith("._mean")
-        else torch.ones_like(dst_val)
-      )
-      out[..., :old_d] = src_val
-      expanded[k] = out
-      expanded_keys.append(f"{k}:{old_d}->{new_d}")
-    elif k.startswith("encoders.") and k.endswith(".0.weight"):
-      old_d, new_d = src_val.shape[1], dst_val.shape[1]
-      if src_val.shape[0] != dst_val.shape[0] or new_d <= old_d:
-        raise RuntimeError(
-          f"Cannot expand encoder {k}: {tuple(src_val.shape)} -> {tuple(dst_val.shape)}"
-        )
-      out = torch.zeros_like(dst_val)
-      out[:, :old_d] = src_val
-      expanded[k] = out
-      expanded_keys.append(f"{k}:{old_d}->{new_d}")
-    elif k == "decoder.0.weight":
-      expected_old = latent + hist * old_obs_dim
-      expected_new = latent + hist * new_obs_dim
-      if (
-        src_val.shape[0] != dst_val.shape[0]
-        or src_val.shape[1] != expected_old
-        or dst_val.shape[1] != expected_new
-        or new_obs_dim < old_obs_dim
-      ):
-        raise RuntimeError(
-          f"Cannot expand decoder {k}: {tuple(src_val.shape)} -> {tuple(dst_val.shape)} "
-          f"(latent={latent}, hist={hist}, obs={old_obs_dim}->{new_obs_dim})"
-        )
-      out = torch.zeros_like(dst_val)
-      out[:, :latent] = src_val[:, :latent]
-      for h in range(hist):
-        src_off = latent + h * old_obs_dim
-        dst_off = latent + h * new_obs_dim
-        out[:, dst_off : dst_off + old_obs_dim] = src_val[
-          :, src_off : src_off + old_obs_dim
-        ]
-      expanded[k] = out
-      expanded_keys.append(f"{k}:{expected_old}->{expected_new}")
-    else:
-      raise RuntimeError(
-        f"Unsupported shape mismatch for {k}: ckpt {tuple(src_val.shape)} vs model {tuple(dst_val.shape)}"
-      )
-
-  print(f"[INFO] Zero-Init expanded actor parameters: {', '.join(expanded_keys)}")
-  return expanded
-
-
 def load_local_policy(
   resume_dir: str,
   actor: MultiEncoderAE,
@@ -338,16 +238,11 @@ def load_local_policy(
 ) -> None:
   """Restore actor (and optional critic) weights from a local checkpoint directory."""
   ckpt_dir = Path(resume_dir).expanduser()
-  actor_path = ckpt_dir / "actor.pt"
-  if actor_path.exists():
-    print(f"[INFO] Loading Actor from local checkpoint: {actor_path}")
-    src_sd = torch.load(actor_path, map_location=device)
-    actor.load_state_dict(expand_actor_state_dict_zero_init(src_sd, actor))
-  if critic is not None:
-    critic_path = ckpt_dir / "critic.pt"
-    if critic_path.exists():
-      print(f"[INFO] Loading Critic from local checkpoint: {critic_path}")
-      critic.load_state_dict(torch.load(critic_path, map_location=device))
+  for name, module in (("actor.pt", actor), ("critic.pt", critic)):
+    path = ckpt_dir / name
+    if module is not None and path.exists():
+      print(f"[INFO] Loading {name} from local checkpoint: {path}")
+      module.load_state_dict(torch.load(path, map_location=device))
 
 
 class Ratio:
@@ -434,9 +329,6 @@ class SuperMimicRunner:
 
     self._pending_norm_updates: list[tuple] = []
     self._sim_history: torch.Tensor | None = None
-    self._has_optional_slam = (
-      getattr(self._representation, "has_optional_slam", False) is True
-    )
     self._sim_slam_valid: torch.Tensor | None = None
     self._slam_metrics: dict[str, torch.Tensor] = {}
 
@@ -447,15 +339,15 @@ class SuperMimicRunner:
 
   def _seed_sim_history(self) -> None:
     """Seed the real-sim obs-history ring with the noised current sensor."""
-    has_slam = getattr(self, "_has_optional_slam", False) is True
-    if has_slam:
+    is_slam = isinstance(self._representation, SlamGenCoordRepresentation)
+    if is_slam:
       self._sim_slam_valid = self._sample_sim_slam_valid(self.env.num_envs)
     if self.cfg.history_length == 1:
       return
     seed = self._representation.add_proprio_noise(
       self.env.get_observations()["actor"].to(self.device)
     )
-    if has_slam and self._sim_slam_valid is not None:
+    if is_slam and self._sim_slam_valid is not None:
       seed = self._representation.mask_slam_sensor(seed, self._sim_slam_valid)
     self._sim_history = seed.unsqueeze(1).repeat(1, self.cfg.history_length, 1)
 
@@ -470,8 +362,8 @@ class SuperMimicRunner:
   def _advance_sim_history(self, next_actor: torch.Tensor, dones: torch.Tensor) -> None:
     """Append the noised next sensor; rows whose episode just reset repeat that
     single realization, matching the warm-start padding."""
-    has_slam = getattr(self, "_has_optional_slam", False) is True
-    if has_slam:
+    is_slam = isinstance(self._representation, SlamGenCoordRepresentation)
+    if is_slam:
       if self._sim_slam_valid is None:
         self._sim_slam_valid = self._sample_sim_slam_valid(next_actor.shape[0])
       fresh = self._sample_sim_slam_valid(next_actor.shape[0])
@@ -489,7 +381,7 @@ class SuperMimicRunner:
       return
     assert self._sim_history is not None
     next_sensor = self._representation.add_proprio_noise(next_actor)
-    if has_slam and self._sim_slam_valid is not None:
+    if is_slam and self._sim_slam_valid is not None:
       next_sensor = self._representation.mask_slam_sensor(
         next_sensor, self._sim_slam_valid
       )
@@ -649,7 +541,8 @@ class SuperMimicRunner:
       slam_bptt_xy_perturb_prob=self.cfg.slam.bptt_xy_perturb_prob,
     )
     if torch.cuda.is_available():
-      self.wm_env.compile_step_stages()
+      self.wm_env.step = torch.compile(self.wm_env.step)
+      self.wm_env.reset = torch.compile(self.wm_env.reset)
 
     self._configure_reset_sampling()
 
@@ -671,7 +564,8 @@ class SuperMimicRunner:
     sim_ctx: torch.Tensor,
   ) -> TensorDict:
     proprio = self.cfg.actor_obs == "proprio"
-    if self._has_optional_slam and self._sim_slam_valid is None:
+    is_slam = isinstance(self._representation, SlamGenCoordRepresentation)
+    if is_slam and self._sim_slam_valid is None:
       self._sim_slam_valid = self._sample_sim_slam_valid(rep_state.shape[0])
     sensor = self._representation.compute_actor_sensor(
       rep_state,
@@ -680,23 +574,18 @@ class SuperMimicRunner:
       sim_actor_obs=sim_actor_obs if proprio else None,
       noisy=proprio,
     )
-    if self._has_optional_slam and self._sim_slam_valid is not None:
+    if is_slam and self._sim_slam_valid is not None:
       sensor = self._representation.mask_slam_sensor(sensor, self._sim_slam_valid)
     goals: dict[str, torch.Tensor] = {}
     for ts in self._active_task_specs:
-      if (
-        ts.name == "motion"
-        and self._has_optional_slam
-        and self._sim_slam_valid is not None
-      ):
-        _, actor_goal = self._representation.compute_wm_goal(
+      if ts.name == "motion" and is_slam and self._sim_slam_valid is not None:
+        _, goals[ts.name] = self._representation.compute_wm_goal(
           self.motion,
           motion_times,
           aux_state,
           slam_valid=self._sim_slam_valid,
           slam_pos_noise=True,
         )
-        goals[ts.name] = actor_goal
       else:
         goals[ts.name] = ts.extract_training_goal(
           self.motion, motion_times, aux_state
@@ -745,7 +634,10 @@ class SuperMimicRunner:
 
       actions = self.policy_learner.actor(actor_td)
 
-      if self._has_optional_slam and self._sim_slam_valid is not None:
+      if (
+        isinstance(self._representation, SlamGenCoordRepresentation)
+        and self._sim_slam_valid is not None
+      ):
         anchor_err = torch.linalg.norm(
           self.motion_cmd.robot_anchor_pos_w - self.motion_cmd.anchor_pos_w, dim=-1
         )

@@ -89,9 +89,11 @@ def make_motion_task(representation: "StateRepresentation", num_goals: int) -> T
     _, actor_goal = representation.compute_wm_goal(motion, motion_times, aux_state)
     return actor_goal
 
+  from supermimic.representations import SlamGenCoordRepresentation
+
   goal_dim = (
     representation.actor_goal_dim(num_goals)
-    if getattr(representation, "has_optional_slam", False) is True
+    if isinstance(representation, SlamGenCoordRepresentation)
     else actor_goal_dim(num_goals)
   )
   return TaskSpec(

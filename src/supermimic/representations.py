@@ -302,7 +302,6 @@ class StateRepresentation(nn.Module, ABC):
   prediction_dim: int
   num_joints: int
   actor_obs_mode: Literal["rep_state", "proprio"] = "rep_state"
-  has_optional_slam: bool = False
 
   # Each channel group's nominal-error field on ``WorldModelLearnerCfg``. Every
   # representation scores the integrated root pose; subclasses add their own.
@@ -349,8 +348,6 @@ class StateRepresentation(nn.Module, ABC):
 
   _action_rate_weight: float = 0.1
   _joint_limit_weight: float = 2.0
-  _joint_pos_weight: float = 0.0
-  _joint_pos_std: float = 0.3
 
   def bind(self, env: ManagerBasedRlEnv, sim_context: SimContext) -> None:
     """Resolve env-dependent state needed by the reward and the proprio sensor."""
@@ -358,16 +355,10 @@ class StateRepresentation(nn.Module, ABC):
     cfg = getattr(env, "cfg", None)
     rewards = getattr(cfg, "rewards", None) if cfg is not None else None
     if isinstance(rewards, dict):
-      ar = rewards.get("action_rate_l2")
-      jl = rewards.get("joint_limit")
-      jp = rewards.get("motion_joint_pos")
-      if ar is not None:
-        self._action_rate_weight = abs(float(ar.weight))
-      if jl is not None:
-        self._joint_limit_weight = abs(float(jl.weight))
-      if jp is not None:
-        self._joint_pos_weight = float(jp.weight)
-        self._joint_pos_std = float(jp.params.get("std", 0.3))
+      if "action_rate_l2" in rewards:
+        self._action_rate_weight = abs(float(rewards["action_rate_l2"].weight))
+      if "joint_limit" in rewards:
+        self._joint_limit_weight = abs(float(rewards["joint_limit"].weight))
 
   @abstractmethod
   def joint_state(self, rep_state: torch.Tensor) -> torch.Tensor:
@@ -388,17 +379,6 @@ class StateRepresentation(nn.Module, ABC):
   def proprio_obs_dim(self, num_actions: int) -> int:
     """Dim of the deploy-shape sensor proprio."""
     return sum(self.proprio_term_widths(num_actions))
-
-  def actor_goal_dim(self, num_goals: int) -> int:
-    """Dim of the motion goal consumed by the actor."""
-    return actor_goal_dim(num_goals)
-
-  def mask_slam_sensor(
-    self, obs: torch.Tensor, slam_valid: torch.Tensor
-  ) -> torch.Tensor:
-    """Mask optional SLAM channels in proprio sensor obs (no-op for base reps)."""
-    del slam_valid
-    return obs
 
   def proprio_term_widths(self, num_actions: int) -> list[int]:
     """Widths of ``[projected_gravity, base_ang_vel, joint_pos, joint_vel, actions]``,
@@ -495,7 +475,6 @@ class StateRepresentation(nn.Module, ABC):
     target_body_quat_w: torch.Tensor,
     target_body_lin_vel_w: torch.Tensor,
     target_body_ang_vel_w: torch.Tensor,
-    target_joint_pos: torch.Tensor | None = None,
   ) -> torch.Tensor:
     """Per-env scalar reward used for WM-env rollouts.
 
@@ -517,9 +496,6 @@ class StateRepresentation(nn.Module, ABC):
       self.dt,
       action_rate_weight=self._action_rate_weight,
       joint_limit_weight=self._joint_limit_weight,
-      target_joint_pos=target_joint_pos,
-      joint_pos_weight=self._joint_pos_weight,
-      joint_pos_std=self._joint_pos_std,
     )
 
   @abstractmethod
@@ -677,23 +653,8 @@ class GenCoordRepresentation(StateRepresentation):
 
 
 class SlamGenCoordRepresentation(GenCoordRepresentation):
-  """GenCoord representation extended with optional SLAM inner-map observations.
+  """GenCoord extended with optional SLAM self-state (+5d) and rel_pos_b (+31d)."""
 
-  World-model state, dynamics, and reward are 100% identical to
-  :class:`GenCoordRepresentation` (so base ``world_model.pt`` and ``critic.pt``
-  load verbatim). Only the actor-side inputs expand via tail append:
-
-  - Proprio history (+5 dims/frame):
-    ``[..., actions(A), slam_lin_vel_b(3), slam_root_height(1), slam_valid(1)]``
-  - Motion actor goal (+31 dims):
-    ``[content(2*J*N), rel_ori_b(6*N), rel_pos_b(3*N), slam_valid(1)]``
-
-  When ``slam_valid == 0``, all SLAM channels in both history and goal are
-  strictly zeroed (after noise injection) so the policy degrades cleanly to
-  pure proprioception without normalizer leakage.
-  """
-
-  has_optional_slam: bool = True
   slam_pos_noise_half_width: float = 0.02
 
   def actor_goal_dim(self, num_goals: int) -> int:

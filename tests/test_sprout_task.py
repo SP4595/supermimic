@@ -219,11 +219,8 @@ def test_sprout_reward_weights_and_wm_parity():
   StateRepresentation.bind(dummy_rep, dummy_env, None)  # type: ignore[arg-type]
   assert dummy_rep._action_rate_weight == 0.025
   assert dummy_rep._joint_limit_weight == 2.0
-  assert dummy_rep._joint_pos_weight == 0.75
-  assert dummy_rep._joint_pos_std == 0.30
 
-  # Verify tracking_reward scales action_rate penalty linearly with action_rate_weight
-  # and adds exact Gaussian motion_joint_pos reward when enabled.
+  # Verify tracking_reward scales action_rate penalty linearly with action_rate_weight.
   aux = torch.tensor([[0.0, 0.0, 0.64, 1.0, 0.0, 0.0, 0.0]])
   pos = torch.zeros(1, 17, 3)
   pos[0, 0, 2] = 0.64
@@ -240,14 +237,3 @@ def test_sprout_reward_weights_and_wm_parity():
     action_rate_weight=0.025,
   )
   assert torch.allclose(r_sprout - r_default, torch.tensor([0.02 * (0.1 - 0.025) * 27.0]), atol=1e-5)
-
-  target_q = torch.full((1, 27), 0.30)  # mean sq err = 0.09 == std^2 -> exp(-1)
-  r_jpos = tracking_reward(
-    aux, pos, rot, vel, vel, jstate, a1, a0, pos, quat, vel, vel, limits, 0.02,
-    action_rate_weight=0.025,
-    target_joint_pos=target_q,
-    joint_pos_weight=0.75,
-    joint_pos_std=0.30,
-  )
-  expected_bonus = 0.02 * 0.75 * float(np.exp(-1.0))
-  assert torch.allclose(r_jpos - r_sprout, torch.tensor([expected_bonus]), atol=1e-5)

@@ -1,11 +1,10 @@
-"""Tests for SuperMimic-GenCoord-Sprout-SLAM optional SLAM representation & warm-start."""
+"""Tests for SuperMimic-GenCoord-Sprout-SLAM optional SLAM representation."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
 import torch
 from tensordict import TensorDict
 
@@ -21,14 +20,9 @@ from supermimic.representations import (
   SlamGenCoordRepresentation,
   create_representation,
 )
-from supermimic.runners.supermimic_runner import (
-  expand_actor_state_dict_zero_init,
-  load_local_policy,
-)
 from supermimic.tasks.env_cfgs import sprout_slam_gencoord_env_cfg
 from supermimic.tasks.task_spec import (
   TasksCfg,
-  build_actor_obs_td,
   resolve_task_specs,
 )
 
@@ -102,7 +96,7 @@ def test_slam_env_cfg_layout_and_noise_parity():
   ]
 
   rep = _make_slam_rep()
-  assert rep.has_optional_slam is True
+  assert isinstance(rep, SlamGenCoordRepresentation)
   assert rep.proprio_term_widths(NUM_ACTIONS) == [3, 3, 27, 27, 27, 3, 1, 1]
   assert rep.proprio_obs_dim(NUM_ACTIONS) == 87 + SLAM_PROPRIO_DIM == 92
   assert rep.actor_goal_dim(NUM_GOALS) == 600 + SLAM_GOAL_EXTRA_DIM == 631
@@ -210,70 +204,6 @@ def test_slam_goal_layout_and_zero_masking():
   diff_on = (actor_noisy[[0, 2], 600:630] - wm_goal[[0, 2], 540:570]).abs()
   assert diff_on.max().item() > 0.0
   assert diff_on.max().item() <= 0.02 * 1.75
-
-
-def test_zero_init_actor_expansion_exact_parity(tmp_path):
-  """Loading a Stage 5b (87d/600d) actor into SLAM (92d/631d) preserves exact outputs."""
-  torch.manual_seed(7)
-  base_rep = GenCoordRepresentation(NUM_JOINTS, torch.zeros(NUM_JOINTS))
-  slam_rep = _make_slam_rep()
-
-  base_actor = MultiEncoderAE(
-    obs_dim=87,
-    action_dim=NUM_ACTIONS,
-    task_specs=resolve_task_specs(TasksCfg(), base_rep, NUM_GOALS, "cpu"),
-    slot_mix={"motion": 1.0, "velocity": 0.0},
-    latent_dim=32,
-    hidden_dims=(128, 64),
-    latent_bc_weight=0.0,
-    history_length=4,
-  )
-  # Populate non-trivial normalizer stats mimicking a converged Stage 5b checkpoint.
-  base_actor.train()
-  base_actor.obs_normalizer.update(torch.randn(64, 87) * 2.0 + 0.5)
-  base_actor.goal_normalizers["motion"].update(torch.randn(64, 600) * 1.5 - 0.3)
-  base_actor.eval()
-
-  torch.save(base_actor.state_dict(), tmp_path / "actor.pt")
-
-  slam_actor = MultiEncoderAE(
-    obs_dim=92,
-    action_dim=NUM_ACTIONS,
-    task_specs=resolve_task_specs(TasksCfg(), slam_rep, NUM_GOALS, "cpu"),
-    slot_mix={"motion": 1.0, "velocity": 0.0},
-    latent_dim=32,
-    hidden_dims=(128, 64),
-    latent_bc_weight=0.0,
-    history_length=4,
-  )
-  load_local_policy(str(tmp_path), slam_actor, None, "cpu")
-  slam_actor.eval()
-
-  # Verify identical outputs for BOTH slam_valid=0 and arbitrary large slam_valid=1 inputs!
-  batch = 8
-  hist_base = torch.randn(batch, 4, 87)
-  goal_base = torch.randn(batch, 600)
-
-  slam_hist_extra = torch.randn(batch, 4, 5) * 10.0
-  slam_goal_extra = torch.randn(batch, 31) * 10.0
-  hist_slam = torch.cat([hist_base, slam_hist_extra], dim=-1)
-  goal_slam = torch.cat([goal_base, slam_goal_extra], dim=-1)
-
-  with torch.no_grad():
-    out_base = base_actor(build_actor_obs_td({"motion": goal_base}, hist_base))
-    out_slam = slam_actor(build_actor_obs_td({"motion": goal_slam}, hist_slam))
-  max_diff = (out_base - out_slam).abs().max().item()
-  assert max_diff < 1e-5, f"Zero-Init parity violated: max_diff={max_diff}"
-
-  # Verify normalizer new channels initialized to mean=0, var=1, std=1.
-  assert torch.all(slam_actor.obs_normalizer._mean[:, 87:] == 0.0)
-  assert torch.all(slam_actor.obs_normalizer._std[:, 87:] == 1.0)
-  assert torch.all(slam_actor.goal_normalizers["motion"]._mean[:, 600:] == 0.0)
-  assert torch.all(slam_actor.goal_normalizers["motion"]._std[:, 600:] == 1.0)
-
-  # Loading an already-expanded SLAM checkpoint is a strict exact no-op.
-  sd = slam_actor.state_dict()
-  assert expand_actor_state_dict_zero_init(sd, slam_actor) is sd
 
 
 def test_world_model_env_slam_dropout_and_xy_perturbation():
@@ -394,73 +324,3 @@ def test_world_model_env_slam_dropout_and_xy_perturbation():
   dec_slam_grad = slam_actor.decoder[0].weight.grad[:, 32 + 3 * 92 + 87 :].abs().max()
   assert enc_slam_grad.item() > 0.0
   assert dec_slam_grad.item() > 0.0
-
-
-@pytest.mark.parametrize("ckpt_path", ["logs/SuperMimic-GenCoord-Sprout/2026-12-07_16-53-44"])
-def test_real_stage5b_checkpoint_zero_init_parity(ckpt_path):
-  """Verify actual Stage 5b checkpoint loads cleanly with <1e-5 Zero-Init parity."""
-  from pathlib import Path
-
-  if not (Path(ckpt_path) / "actor.pt").exists():
-    pytest.skip("Stage 5b checkpoint not present")
-
-  base_rep = GenCoordRepresentation(NUM_JOINTS, torch.zeros(NUM_JOINTS))
-  slam_rep = _make_slam_rep()
-  base_actor = MultiEncoderAE(
-    obs_dim=87,
-    action_dim=NUM_ACTIONS,
-    task_specs=resolve_task_specs(TasksCfg(), base_rep, NUM_GOALS, "cpu"),
-    slot_mix={"motion": 1.0, "velocity": 0.0},
-    latent_dim=32,
-    hidden_dims=(2048, 1024, 512, 256),
-    latent_bc_weight=0.1,
-    history_length=4,
-  )
-  slam_actor = MultiEncoderAE(
-    obs_dim=92,
-    action_dim=NUM_ACTIONS,
-    task_specs=resolve_task_specs(TasksCfg(), slam_rep, NUM_GOALS, "cpu"),
-    slot_mix={"motion": 1.0, "velocity": 0.0},
-    latent_dim=32,
-    hidden_dims=(2048, 1024, 512, 256),
-    latent_bc_weight=0.1,
-    history_length=4,
-  )
-  load_local_policy(ckpt_path, base_actor, None, "cpu")
-  load_local_policy(ckpt_path, slam_actor, None, "cpu")
-  base_actor.eval()
-  slam_actor.eval()
-
-  torch.manual_seed(99)
-  hist_base = torch.randn(4, 4, 87)
-  goal_base = torch.randn(4, 600)
-  hist_slam = torch.cat([hist_base, torch.randn(4, 4, 5) * 5.0], dim=-1)
-  goal_slam = torch.cat([goal_base, torch.randn(4, 31) * 5.0], dim=-1)
-  with torch.no_grad():
-    a0 = base_actor(build_actor_obs_td({"motion": goal_base}, hist_base))
-    a1 = slam_actor(build_actor_obs_td({"motion": goal_slam}, hist_slam))
-  assert (a0 - a1).abs().max().item() < 1e-5
-
-
-def test_slam_31dof_three_finger_dims_and_masking():
-  """Verify 31-DoF 3-finger Sprout + Optional SLAM obs/goal dims and exact masking."""
-  nj = 31
-  n_goals = NUM_GOAL_FRAMES * (2 * nj) + GOAL_REL_POS_DIM + GOAL_REL_ORI_DIM
-  rep = create_representation(
-    "slam_gencoord",
-    full_state_dim=13 + 2 * nj,
-    num_actions=nj,
-    dt=0.02,
-    decimation=4,
-    default_joint_pos=torch.zeros(nj),
-    actor_obs_mode="proprio",
-  )
-  assert isinstance(rep, SlamGenCoordRepresentation)
-  # Base proprio: 3 + 3 + 31 + 31 + 31 = 99; + 5 SLAM = 104
-  assert rep.proprio_obs_dim(nj) == 104
-  # Base actor goal: 10*62 + 60 = 680; + 31 SLAM = 711; wm_goal = 710
-  assert n_goals == 710
-  assert rep.actor_goal_dim(n_goals) == 711
-  bounds = rep.proprio_noise_bounds(nj, device="cpu")
-  assert bounds.shape == (104,)
-  assert bounds[-1].item() == 0.0

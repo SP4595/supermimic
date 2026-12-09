@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import torch
 from tensordict import TensorDict
 
+from supermimic.representations import SlamGenCoordRepresentation
 from supermimic.tasks.task_spec import TaskSpec, build_actor_obs_td
 
 if TYPE_CHECKING:
@@ -48,7 +49,7 @@ class WorldModelEnv:
     self.representation = representation
     self.task_specs = task_specs
     self.history_length = history_length
-    self._has_optional_slam = getattr(representation, "has_optional_slam", False) is True
+    self._has_slam = isinstance(representation, SlamGenCoordRepresentation)
     self._slam_on_prob = float(slam_on_prob)
     self._slam_bptt_toggle_prob = float(slam_bptt_toggle_prob)
     self._slam_bptt_xy_perturb = float(slam_bptt_xy_perturb)
@@ -82,10 +83,10 @@ class WorldModelEnv:
     self.joint_state = self.representation.joint_state(self.rep_state)
     # Raw policy outputs (pre-scale/offset). Dynamics handles the transform;
     # the reward path consumes these directly.
-    self.last_actions = batch["prev_action"].detach().contiguous()
+    self.last_actions = batch["prev_action"].detach()
     self.sim_ctx = batch["sim_ctx"]
     self.motion_times = batch["motion_time"]
-    if self._has_optional_slam:
+    if self._has_slam:
       batch_size = full_states.shape[0]
       self._slam_valid = (
         torch.rand(
@@ -114,75 +115,28 @@ class WorldModelEnv:
     self._latest_sensor = self._synth_sensor()
     return self.get_observations()
 
-  def _step_dynamics(
-    self,
-    rep_state: torch.Tensor,
-    actions: torch.Tensor,
-    aux_state: torch.Tensor,
-    sim_ctx: torch.Tensor,
-  ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    next_aux, next_rep = self.dynamics(rep_state, actions, aux_state, sim_ctx)
-    next_js = self.representation.joint_state(next_rep)
-    return next_aux, next_rep, next_js
-
-  def _step_reward_and_term(
-    self,
-    rep_state: torch.Tensor,
-    aux_state: torch.Tensor,
-    joint_state: torch.Tensor,
-    actions: torch.Tensor,
-    last_actions: torch.Tensor,
-    ref_body_pos_w: torch.Tensor,
-    ref_body_quat_w: torch.Tensor,
-    ref_body_lin_vel_w: torch.Tensor,
-    ref_body_ang_vel_w: torch.Tensor,
-    ref_joint_pos: torch.Tensor,
-  ) -> tuple[torch.Tensor, torch.Tensor]:
-    term_prob = self._compute_term_prob(aux_state, ref_body_pos_w, ref_body_quat_w)
-    rewards = self.representation.compute_wm_reward_from_reference(
-      rep_state,
-      aux_state,
-      joint_state,
-      actions,
-      last_actions,
-      ref_body_pos_w,
-      ref_body_quat_w,
-      ref_body_lin_vel_w,
-      ref_body_ang_vel_w,
-      target_joint_pos=ref_joint_pos,
-    )
-    return rewards, term_prob
-
-  def compile_step_stages(self) -> None:
-    """Compile dynamics, reward/termination, command, and sensor stages separately
-    so Inductor avoids superlinear compile explosion on deep multi-body FK graphs."""
-    self._step_dynamics = torch.compile(self._step_dynamics)
-    self._step_reward_and_term = torch.compile(self._step_reward_and_term)
-    self._compute_commands = torch.compile(self._compute_commands)
-    self._synth_sensor = torch.compile(self._synth_sensor)
-    self.reset = torch.compile(self.reset)
-
   def step(
     self, actions: torch.Tensor
   ) -> tuple[TensorDict, torch.Tensor, torch.Tensor]:
     """Advance one step. Termination and reward score the post-step state against
     the pre-step reference frame, as the simulator does before advancing the clip."""
-    self.aux_state, self.rep_state, self.joint_state = self._step_dynamics(
+    self.aux_state, self.rep_state = self.dynamics(
       self.rep_state, actions, self.aux_state, self.sim_ctx
     )
-    rewards, term_prob = self._step_reward_and_term(
+    self.joint_state = self.representation.joint_state(self.rep_state)
+    term_prob = self._compute_term_prob(self.aux_state, *self._ref_body_state[:2])
+    rewards = self.representation.compute_wm_reward_from_reference(
       self.rep_state,
       self.aux_state,
       self.joint_state,
       actions,
       self.last_actions,
       *self._ref_body_state,
-      self._ref_joint_pos,
     )
     self.last_actions = actions
 
     if (
-      self._has_optional_slam
+      self._has_slam
       and self._slam_valid is not None
       and self._slam_bptt_toggle_prob > 0.0
     ):
@@ -209,7 +163,7 @@ class WorldModelEnv:
       last_action=self.last_actions,
       noisy=True,
     )
-    if self._has_optional_slam and self._slam_valid is not None:
+    if isinstance(self.representation, SlamGenCoordRepresentation) and self._slam_valid is not None:
       sensor = self.representation.mask_slam_sensor(sensor, self._slam_valid)
     return sensor
 
@@ -254,8 +208,7 @@ class WorldModelEnv:
   def _update_goal(self) -> None:
     """Compute the reference body state at ``motion_times`` and rebuild goals."""
     self._ref_body_state = self.motion.body_state(self.motion_times)
-    self._ref_joint_pos = self.motion.joint_pos[self.motion_times]
-    if self._has_optional_slam and self._slam_valid is not None:
+    if isinstance(self.representation, SlamGenCoordRepresentation) and self._slam_valid is not None:
       self._wm_goal_obs, actor_goal = self.representation.compute_wm_goal(
         self.motion,
         self.motion_times,
@@ -282,7 +235,7 @@ class WorldModelEnv:
     first_real = (~pad).int().argmax(dim=1)
     shared = noisy[torch.arange(len(noisy), device=noisy.device), first_real]
     past = torch.where(pad.unsqueeze(-1), shared.unsqueeze(1), noisy)
-    if self._has_optional_slam and self._slam_valid is not None:
+    if isinstance(self.representation, SlamGenCoordRepresentation) and self._slam_valid is not None:
       past = self.representation.mask_slam_sensor(past, self._slam_valid)
     return past
 
