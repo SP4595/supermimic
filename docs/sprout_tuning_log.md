@@ -146,7 +146,57 @@ WANDB_MODE=offline .venv/bin/python src/supermimic/scripts/train.py \
    - `sim_toggle_prob = 0.002`（真仿真每 10s 平均约 1 次中途通断）/ `bptt_toggle_prob = 0.005`（32 步 BPTT 中约 15% 发生中途切换），训练平滑切换。
    - `bptt_xy_perturb = 0.25 m`（`bptt_xy_perturb_prob = 0.5`）：在 50% 的 SLAM-ON BPTT 起点对平移不变的 `aux_state[:, :2]` 注入 `±25 cm` XY 偏移，直接通过可微世界模型与原版 `motion_global_root_pos (w=0.5, std=0.30m)` 奖励端到端学习闭环纠偏步态。
 
-### 5.3 训练命令与实验结果（待训练完成后补全）
-- 基础热启动权重：`logs/SuperMimic-GenCoord-Sprout/2026-12-07_16-53-44`（Stage 5b）
-- 训练集：全部 28 条清洗后平地 LAFAN1 动作（`motions/lafan1_sprout_train/*.npz`）
-- 评测维度（3 模态 × ID/OOD）：① SLAM OFF（验证是否保住 Stage 5b `3.11 / 3.37 cm`）、② SLAM ON（验证全局 XY 漂移收敛与全身精度）、③ 30 cm 初始偏移恢复 & 中途 SLAM 掉线/恢复鲁棒性。
+### 5.3 训练命令与实验结果
+- 旧 27-DoF 实验分支（`sprout-locomotion-stage5b` / `feat/sprout-slam-append` / `feat/sprout-carry-contact` / `feat/sprout-obj-controlnet`）已归档保留；`main` 现已升级至 **v2.0 31-DoF 三指机械手 + 闭环 Optional SLAM Diff + 高难躺地爬起/跳跃基座模型**（详见第 6 节）。
+
+---
+
+## 6. Main v2.0：31-DoF 真实三指手 + Closed-Loop SLAM Diff + 高难爬起/跳跃基座模型
+
+> **当前 `main` 最优黄金权重**：`logs/SuperMimic-GenCoord-Sprout-SLAM/2026-12-09_12-32-36`（Stage 4 终版退火，累计 `41,004` iters，总耗时 ~79 分钟）
+> **零 DR 确定性 18 类动作（148 段 × 10s）闭环成绩**：
+> - **ID 全 10 类（含 4 类摔倒/趴地爬起 + 2 类跳跃跨栏）**：**`41 / 41 (100.0%)` 满 10s** ｜ 全身 **`4.12 cm / 8.4°`** ｜ 三指 **`8.1°`**（`walk1` `5.1°`、`ground1` `4.7°`）｜ **SLAM ON 终态漂移 `9.2 cm`**（vs OFF `41.0 cm`，**-77.6%**）｜ 平滑度 `1.80°/步`
+> - **严格未见 OOD 8 类**：`walk1_s5` **5/5 (`2.81 cm`, XY `9.6 cm`)**、`run1_s5` **4/4 (`3.75 cm`, XY `23.2 cm` vs `111.5 cm`)**、`jumps1_s2` **4/4 (`4.21 cm`, 指 `6.5°`, XY `12.7 cm` vs `108.1 cm`)**、`fallAndGetUp3` & `ground2_s3` 各 **3/4**；30 cm 初始偏移恢复 **4/4**（`2.70 cm`, 终态 `7.8 cm`）；4 秒 SLAM 断线恢复 **4/4**（`2.78 cm`, 终态 `8.2 cm`）。
+
+![v2.0 31-DoF 三指 + 闭环 SLAM + 高难爬起/跳跃综合评测](figures/sprout_v2_3finger_slam_eval.png)
+
+### 6.1 核心架构与物理升级（全部合入 `main`）
+1. **31-DoF 真实可动三指机械手（`sprout_constants.py`）**：
+   - 将双腕原 1-DoF 蛤壳夹爪替换为每手 **1 拇指 + 2 对指**（`{left,right}_{thumb,index,middle}_joint`，31 DoF，`SPROUT_ACTION_SCALE = {".*": 0.25}` 严格不变）。
+   - 统一正向约定：`q = 0` 张开 `10.8 cm`，`q = 0.30` 默认放松 `7.4 cm`，`q = 0.85` 三指精密对捏 `1.95 cm` 零穿模；6 个手指刚体原点置于指尖（非零 `jnt_pos` 锚点），全部纳入 `SPROUT_TRACKED_BODIES`（21 刚体），`ForwardKinematics` 四通道与 `mujoco.mj_forward` 误差 `< 2.4e-7`。
+   - 新增微舵机 PD 驱动 `SPROUT_ACTUATOR_FINGER`（`kp=12.0, kd=0.4, effort=2.5 Nm, armature=0.005`，临界阻尼 $\zeta \approx 0.81$）。
+2. **全身 `condim=3` 地面摩擦与多接触求解器升级**：
+   - 修复此前非脚部肢体地面碰撞 `condim=1`（零摩擦冰面）的隐患：全部 29 个碰撞体统一升级为 `condim=3, friction=0.75`（脚底 `priority=1, friction=0.6` + `foot_friction` DR），`env_cfgs.py` 提升 `nconmax=128 / njmax=450 / ls_iterations=35`、`anchor_pos=0.25`，支撑手/肘/膝/躯干撑地发力爬起且零求解器溢出告警。
+3. **Closed-Loop Optional SLAM Diff 与分阶段图编译**：
+   - `SuperMimic-GenCoord-Sprout-SLAM`（31-DoF 下 `obs_dim=104`, `wm_goal=710`, `actor_goal=711`）原生支持可选 `[rel_pos_b(30), slam_valid(1)]` 与 `on_prob=0.5` + `±25 cm` BPTT 纠偏；
+   - `WorldModelEnv.compile_step_stages()` 拆分动力学/奖励/指令/观测四阶段编译，避免 21 刚体深度 FK + 32 步 BPTT 的 Inductor 单体编译卡死，RTX 3090 实测达 **`7,600 steps/s`**。
+4. **44 条清洗后高难数据集 + 全身贴地 + 撑地安全三指合成（`gmr_retargeter.py` / `finger_motions.py`）**：
+   - 全身 29 个解析碰撞体精确贴地对齐（兼顾躺地零穿地与跳跃腾空弧线），筛除高台箱子 `obstacles1/2/4/5/6` 与高空倒立异常帧 `fightAndSports1_subject4`，构建 **44 条训练轨迹（`motions/lafan1_sprout_3f_train`，470,395 帧 / 157 min）+ 12 条严格未见 OOD（`motions/lafan1_sprout_3f_ood`）**，包含 10 条摔倒爬起/趴地爬行 + 9 条跳跃/跨栏/综合动作。
+   - 自动注入 7 类平滑 `C^2` 三指动作（协同抓握、夹持-保持-释放、双指捏取、指点独立、三指波浪、单拇指运动、静态保持），并在手掌靠近地面（`z < 0.16 m`）时平滑张开手掌避免撑地折指。
+5. **消除腕指平行轴零空间（`motion_joint_pos`, `w=0.75, std=0.30`）**：
+   - Stage 2 抽测发现 `wrist_pitch` 与三指铰链同轴于 `±X`，导致手腕偏 `+25.9°` 而三指反向补偿 `±20°`（世界系刚体姿态几乎抵消）；在 Sim 与 WM 两端严格 1:1 加入轻量 `motion_joint_pos` 跟踪项后，`error_joint_pos` 直接腰斩（`2.88 → 1.15`），行走三指误差由 `19.1°` 暴降至 **`5.1°`**，趴地三指降至 **`4.7°`**。
+
+### 6.2 分阶段训练曲线（Stage 1 → Stage 4，带全量 DR）
+
+| 阶段 | 权重目录 | 配置 | 步数 / 耗时 | `Loss/state` | `Mean rew` / `ep_len` | `err_body_pos` | `err_jpos` | `SLAM ON / OFF` | `Term pos / ori` |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **S1** | `2026-12-09_11-08-24` | 从零，`return`, `lr=2e-4`, `bs=1024` | `12k` / 29m | `0.0191` | `21.87 / 381.2` | `15.9 cm` | `3.12` | `76.8 / 90.3 cm` | `0.54 / 0.14` |
+| **S2** | `2026-12-09_11-39-04` | 续训，`return`, `lr=1.5e-4`, `bs=1536` | `+15k` / 24m | `0.0117` | `32.00 / 458.0` | `9.52 cm` | `2.88` | `28.9 / 53.7 cm` | `0.23 / 0.03` |
+| **S3** | `2026-12-09_12-11-06` | **`uniform` + `motion_joint_pos`**, `lr=5e-5` | `+8k` / 11m | `0.0060` | `44.97 / 500.0` | `6.17 cm` | `1.49` | `17.6 / 36.8 cm` | `0.06 / 0.02` |
+| **S3b** | `2026-12-09_12-22-39` | `uniform`, `lr=3e-5` | `+8k` / 9.4m | `0.0052` | `47.87 / 500.0` | `4.86 cm` | `1.15` | `16.2 / 24.6 cm` | `0.02 / 0.02` |
+| **S4 ★** | **`2026-12-09_12-32-36`** | **`uniform`, `lr=1e-5` 退火收口** | **`+6k` / 7.1m** | **`0.0052`** | **`47.09 / 500.0`** | **`4.38 cm`** | **`1.18`** | **`9.8 / 20.1 cm`** | **`0.00 / 0.00`** |
+
+### 6.3 复现命令（Stage 4 终版退火命令示例）
+
+```bash
+CUDA_VISIBLE_DEVICES=0 WANDB_MODE=offline PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+uv run python src/supermimic/scripts/train.py SuperMimic-GenCoord-Sprout-SLAM \
+  --motion-file "motions/lafan1_sprout_3f_train/*.npz" \
+  --num-envs 512 \
+  --runner.resume-dir logs/SuperMimic-GenCoord-Sprout-SLAM/2026-12-09_12-22-39 \
+  --runner.actor-obs proprio --runner.history-length 4 \
+  --runner.sampling-mode uniform \
+  --runner.wm.lr 1e-5 --runner.wm.batch-size 1536 --runner.wm.num-batches 8 \
+  --runner.policy.lr 1e-5 --runner.policy.batch-size 1536 --runner.policy.horizon 32 \
+  --runner.replay-ratio 32 --runner.max-iterations 6001
+```
